@@ -235,7 +235,10 @@ if (!app.requestSingleInstanceLock()) {
 let tray = null;
 let autoHiddenForGame = false;
 function appIconPath() {
-  const ico = path.join(path.dirname(process.execPath), 'icon.ico');
+  const dir = path.dirname(process.execPath);
+  const versioned = path.join(dir, `icon-${app.getVersion()}.ico`);
+  if (fs.existsSync(versioned)) return versioned;
+  const ico = path.join(dir, 'icon.ico');
   return fs.existsSync(ico) ? ico : path.join(__dirname, '..', 'renderer', 'assets', 'logo.png');
 }
 function showMainWindow() {
@@ -578,7 +581,7 @@ app.whenReady().then(async () => {
           }
         }
       } catch {}
-      const ico = path.join(path.dirname(exe), 'icon.ico');
+      const ico = appIconPath();
       try {
         shell.writeShortcutLink(lnk, 'create', {
           target: exe,
@@ -588,6 +591,7 @@ app.whenReady().then(async () => {
           iconIndex: 0,
         });
         log.info('已创建桌面快捷方式');
+        try { require('child_process').execFile('ie4uinit.exe', ['-show'], { windowsHide: true }, () => {}); } catch {}
       } catch (e) { log.warn('创建桌面快捷方式失败：' + e.message); }
     }
   } catch {}

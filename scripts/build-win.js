@@ -85,7 +85,10 @@ async function main() {
   // 3. 主程序改名（Electron 会从 resources/app 加载应用源码）
   fs.renameSync(path.join(stage, 'electron.exe'), path.join(stage, 'STMCL.exe'));
   // 图标文件（快捷方式 / 窗口图标用）
-  if (fs.existsSync(path.join(root, 'build', 'icon.ico'))) copy(path.join(root, 'build', 'icon.ico'), path.join(stage, 'icon.ico'));
+  if (fs.existsSync(path.join(root, 'build', 'icon.ico'))) {
+    copy(path.join(root, 'build', 'icon.ico'), path.join(stage, 'icon.ico'));
+    copy(path.join(root, 'build', 'icon.ico'), path.join(stage, `icon-${pkg.version}.ico`));
+  }
 
   // 3.5 若 electron-builder 已产出带品牌图标的 exe，优先用它（任务栏/桌面快捷方式图标才正确）
   const branded = path.join(root, 'release', 'win-unpacked', 'STMCL.exe');
@@ -144,6 +147,19 @@ async function main() {
   const zipSize = fs.statSync(zipPath).size;
   const sha256 = crypto.createHash('sha256').update(fs.readFileSync(zipPath)).digest('hex');
 
+  // 自更新专用平铺包（含兼容旧版 updater 的 SWUSTMCL.exe 启动名）
+  const appZipName = `app-${pkg.version}.zip`;
+  const appZipPath = path.join(dist, appZipName);
+  const appZip = new AdmZip();
+  for (const ent of fs.readdirSync(stage, { withFileTypes: true })) {
+    const full = path.join(stage, ent.name);
+    if (ent.isDirectory()) appZip.addLocalFolder(full, ent.name);
+    else appZip.addLocalFile(full, '', ent.name);
+  }
+  try { appZip.addLocalFile(path.join(stage, 'STMCL.exe'), '', 'SWUSTMCL.exe'); } catch {}
+  appZip.writeZip(appZipPath);
+  const appZipSha = crypto.createHash('sha256').update(fs.readFileSync(appZipPath)).digest('hex');
+
   log('—— 完成 ——');
   log(`目录：${stage}（${(dirSize(stage) / 1048576).toFixed(1)} MB）`);
   log(`压缩包：${zipPath}（${(zipSize / 1048576).toFixed(1)} MB）`);
@@ -151,6 +167,7 @@ async function main() {
   console.log(`  ${sha256}`);
   console.log(`\n发布说明可粘贴：`);
   console.log(`  sha256(${zipName})=${sha256}`);
+  console.log(`  sha256(${appZipName})=${appZipSha}`);
 }
 
 main().catch((e) => {

@@ -114,7 +114,7 @@ function explain(zipPath) {
     throw new Error('zip 无法解析');
   }
   const names = zip.getEntries().map((e) => e.entryName.replace(/\\/g, '/'));
-  const hasExe = names.some((n) => /(^|\/)SWUSTMCL\.exe$/i.test(n));
+  const hasExe = names.some((n) => /(^|\/)(?:SWUSTMCL|STMCL)\.exe$/i.test(n));
   const hasResources = names.some((n) => /(^|\/)resources\//i.test(n));
   if (!hasExe || !hasResources) {
     throw new Error('更新包结构不完整（缺少主程序或资源目录）');
@@ -249,7 +249,6 @@ async function install(asset, onProgress) {
     }
   }
   const structure = explain(zipPath);
-  if (structure.nested) throw new Error('更新包不应套目录，请在打包时平铺'); // 保守处理
 
   // ---------- 解压 ----------
   report({ stage: 'extract', message: '解压更新包', percent: 95 });
@@ -259,8 +258,9 @@ async function install(asset, onProgress) {
   const zip = new AdmZip(zipPath);
   for (const entry of zip.getEntries()) {
     if (entry.isDirectory) continue;
-    const rel = entry.entryName.replace(/\\/g, '/').replace(/^\.\/+/, '');
-    if (rel.includes('..')) continue;
+    let rel = entry.entryName.split(String.fromCharCode(92)).join('/').replace(/^\.\/+/, '');
+    if (structure.nested && rel.startsWith(structure.nested)) rel = rel.slice(structure.nested.length);
+    if (!rel || rel.includes('..')) continue;
     const dest = path.join(updateDir, rel);
     await fsp.mkdir(path.dirname(dest), { recursive: true });
     await fsp.writeFile(dest, entry.getData());
@@ -277,7 +277,7 @@ async function install(asset, onProgress) {
     'setlocal enabledelayedexpansion',
     `set "APP=${appDir.replace(/\//g, '\\')}"`,
     `set "STAGED=${updateDir.replace(/\//g, '\\')}"`,
-    `set "LAUNCH=SWUSTMCL.exe"`,
+    `set "LAUNCH=STMCL.exe"`,
     'rem 等主进程退出',
     ':wait',
     'tasklist /FI "IMAGENAME eq %LAUNCH%" 2>NUL | find /I "%LAUNCH%" >NUL && (timeout /t 1 /nobreak >NUL & goto wait)',

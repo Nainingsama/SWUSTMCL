@@ -1,18 +1,24 @@
 {
-  "version": "1.2.11",
-  "notes": "1.2.11：支持 PCL 导出配置；修复更新弹窗打不开下载页、重复更新任务报错、便携包旧目录名；安装器仅当前用户并支持卸载删除数据。",
+  "version": "1.2.12",
+  "notes": "1.2.12：启动器图标更新为星空社社徽；修复自更新找不到主程序、便携包目录层、更新下载页打不开与重复任务问题。",
   "assets": [
     {
-      "name": "STMCL-1.2.11-win-x64.zip",
-      "size": 124727670,
-      "sha256": "73324c7f7cf1c856c71dd4d4be9289cdb67d3ebbdc6debf49788b62905112a53",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.11/STMCL-1.2.11-win-x64.zip"
+      "name": "app-1.2.12.zip",
+      "size": 209278281,
+      "sha256": "1a1226c3f075a7669f6434e39699bf089e9c3cb33de8c4bbec1f926d6149dc4f",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.12/app-1.2.12.zip"
     },
     {
-      "name": "STMCL-1.2.11-Setup-x64.exe",
-      "size": 94423449,
-      "sha256": "792088a2b6f226f2e5db09df2ec4e8d493ef7525dd2b27ae839d59b483e44f03",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.11/STMCL-1.2.11-Setup-x64.exe"
+      "name": "STMCL-1.2.12-win-x64.zip",
+      "size": 124813184,
+      "sha256": "afd814fdffefa50061a45ecac905d046aae718dbb8750fc566dffdbce73d1151",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.12/STMCL-1.2.12-win-x64.zip"
+    },
+    {
+      "name": "STMCL-1.2.12-Setup-x64.exe",
+      "size": 94389469,
+      "sha256": "5ec555a21c7dc7a8d7a1aefcb4aceab520f7d8d92acc998f3c5d253fc5f2744c",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.12/STMCL-1.2.12-Setup-x64.exe"
     }
   ]
 }
