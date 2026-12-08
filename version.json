@@ -1,24 +1,24 @@
 {
-  "version": "1.2.12",
-  "notes": "1.2.12：启动器图标更新为星空社社徽；修复自更新找不到主程序、便携包目录层、更新下载页打不开与重复任务问题。",
+  "version": "1.2.13",
+  "notes": "1.2.13：修复安装版快捷方式图标找不到文件、截图数量读取卡顿、托盘恢复与旧更新包解压问题；版本详情切换更流畅。",
   "assets": [
     {
-      "name": "app-1.2.12.zip",
-      "size": 209278281,
-      "sha256": "1a1226c3f075a7669f6434e39699bf089e9c3cb33de8c4bbec1f926d6149dc4f",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.12/app-1.2.12.zip"
+      "name": "app-1.2.13.zip",
+      "size": 209279094,
+      "sha256": "bc21a63ea734d3b86ca3106234e99b7bec5ecf8e2dc6c27782a2f661322a514d",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.13/app-1.2.13.zip"
     },
     {
-      "name": "STMCL-1.2.12-win-x64.zip",
-      "size": 124813184,
-      "sha256": "afd814fdffefa50061a45ecac905d046aae718dbb8750fc566dffdbce73d1151",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.12/STMCL-1.2.12-win-x64.zip"
+      "name": "STMCL-1.2.13-win-x64.zip",
+      "size": 124813997,
+      "sha256": "63007e7dda22726d1104374544c0ef9640c01a3ab1c663a7c9c21d2de2119b75",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.13/STMCL-1.2.13-win-x64.zip"
     },
     {
-      "name": "STMCL-1.2.12-Setup-x64.exe",
-      "size": 94389469,
-      "sha256": "5ec555a21c7dc7a8d7a1aefcb4aceab520f7d8d92acc998f3c5d253fc5f2744c",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.12/STMCL-1.2.12-Setup-x64.exe"
+      "name": "STMCL-1.2.13-Setup-x64.exe",
+      "size": 94477332,
+      "sha256": "fb965b79baa32dd44021536827c8be14a3d063387b637dca0727a0ef736584fa",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.13/STMCL-1.2.13-Setup-x64.exe"
     }
   ]
 }

@@ -221,11 +221,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', (_event, argv) => {
-    if (win) {
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
-    }
+    showMainWindow();
     const invite = protocolUrlFromArgs(argv);
     if (invite) handleProtocolUrl(invite);
   });
@@ -239,7 +235,7 @@ function appIconPath() {
   const versioned = path.join(dir, `icon-${app.getVersion()}.ico`);
   if (fs.existsSync(versioned)) return versioned;
   const ico = path.join(dir, 'icon.ico');
-  return fs.existsSync(ico) ? ico : path.join(__dirname, '..', 'renderer', 'assets', 'logo.png');
+  return fs.existsSync(ico) ? ico : process.execPath;
 }
 function showMainWindow() {
   autoHiddenForGame = false;
@@ -1834,10 +1830,16 @@ ipcMain.handle('open:url', (_e, payload) => {
 });
 
 // ---------- 实例资源（资源包 / 光影 / 截图） ----------
-ipcMain.handle('instance:assets', (_e, payload) => {
+ipcMain.handle('instance:assets', async (_e, payload) => {
   const dir = String((payload && payload.dir) || settingsLib.all().mcDir);
   const id = core.safe.assertVersionId(String((payload && payload.id) || ''));
   return core.instanceassets.list(dir, id, String((payload && payload.kind) || ''), true);
+});
+
+ipcMain.handle('instance:asset:count', async (_e, payload) => {
+  const dir = String((payload && payload.dir) || settingsLib.all().mcDir);
+  const id = core.safe.assertVersionId(String((payload && payload.id) || ''));
+  return core.instanceassets.count(dir, id, String((payload && payload.kind) || ''));
 });
 
 ipcMain.handle('instance:asset:trash', async (_e, payload) => {

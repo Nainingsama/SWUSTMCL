@@ -149,6 +149,7 @@ contextBridge.exposeInMainWorld('smcl', {
   instanceLog: (id, lines) => ipcRenderer.invoke('log:instance', { id, lines }),
   instanceLogClear: (id) => ipcRenderer.invoke('log:instance:clear', { id }),
   instanceAssets: (dir, id, kind) => ipcRenderer.invoke('instance:assets', { dir, id, kind }),
+  instanceAssetCount: (dir, id, kind) => ipcRenderer.invoke('instance:asset:count', { dir, id, kind }),
   instanceAssetTrash: (path) => ipcRenderer.invoke('instance:asset:trash', { path }),
 
   // 壁纸

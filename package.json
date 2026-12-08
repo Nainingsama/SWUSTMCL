@@ -1,7 +1,7 @@
 {
   "name": "swustmcl",
   "productName": "STMCL",
-  "version": "1.2.12",
+  "version": "1.2.13",
   "description": "STMCL — 西南科技大学 Minecraft 启动器",
   "main": "main/main.js",
   "author": "SWUSTMCL Contributors",
@@ -76,6 +76,12 @@
       ],
       "deleteAppDataOnUninstall": false,
       "include": "build/installer.nsh"
-    }
+    },
+    "extraFiles": [
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      }
+    ]
   }
 }

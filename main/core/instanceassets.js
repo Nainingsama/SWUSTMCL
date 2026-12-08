@@ -5,6 +5,7 @@
  * 截图用 nativeImage 生成 320px 缩略图（dataURL），避免渲染层直读本地文件。
  */
 const fs = require('fs');
+const fsp = fs.promises;
 const path = require('path');
 const { nativeImage } = require('electron');
 
@@ -34,19 +35,25 @@ function gameDirOf(dir, id) {
  * @param {string} kind resourcepacks|shaderpacks|screenshots
  * @param {boolean} withThumbs 是否生成截图缩略图
  */
-function list(dir, id, kind, withThumbs = true) {
+const thumbCache = new Map(); // key -> dataURL
+const countCache = new Map(); // folder|kind -> {t,count}
+
+async function list(dir, id, kind, withThumbs = true) {
   const spec = KINDS[kind];
   if (!spec) throw new Error('未知资源类型');
   const root = gameDirOf(dir, id);
   const folder = path.join(root, spec.folder);
   let names = [];
-  try { names = fs.readdirSync(folder); } catch { return { folder, items: [], root }; }
+  try { names = await fsp.readdir(folder); } catch { return { folder, items: [], root }; }
 
   const items = [];
+  let processed = 0;
   for (const n of names) {
     const fp = path.join(folder, n);
     let st;
-    try { st = fs.statSync(fp); } catch { continue; }
+    try { st = await fsp.stat(fp); } catch { continue; }
+    processed += 1;
+    if (processed % 8 === 0) await new Promise((r) => setImmediate(r)); // 让出主进程，避免大截图目录卡死
     if (st.isDirectory()) {
       items.push({ name: n, path: fp, size: 0, mtime: st.mtimeMs, dir: true });
       continue;
@@ -55,21 +62,50 @@ function list(dir, id, kind, withThumbs = true) {
     if (spec.exts.length && !spec.exts.includes(ext)) continue;
     const it = { name: n, path: fp, size: st.size, mtime: st.mtimeMs, dir: false };
     if (kind === 'screenshots' && withThumbs) {
-      try {
-        const img = nativeImage.createFromPath(fp);
-        if (img && !img.isEmpty()) {
-          const s = img.getSize();
-          if (s.width > 0) {
-            const w = 320;
-            const h = Math.max(1, Math.round(s.height * (w / s.width)));
-            it.thumb = img.resize({ width: w, height: h, quality: 'good' }).toDataURL();
+      const key = `${fp}|${st.size}|${st.mtimeMs}`;
+      if (thumbCache.has(key)) {
+        it.thumb = thumbCache.get(key);
+      } else {
+        try {
+          const img = nativeImage.createFromPath(fp);
+          if (img && !img.isEmpty()) {
+            const s0 = img.getSize();
+            if (s0.width > 0) {
+              const w = 320;
+              const h = Math.max(1, Math.round(s0.height * (w / s0.width)));
+              it.thumb = img.resize({ width: w, height: h, quality: 'good' }).toDataURL();
+              thumbCache.set(key, it.thumb);
+              if (thumbCache.size > 240) thumbCache.delete(thumbCache.keys().next().value);
+            }
           }
-        }
-      } catch {}
+        } catch {}
+      }
     }
     items.push(it);
   }
   return { folder, items, root };
+}
+
+/** 只统计数量，不生成缩略图/不做 stat，供概览页异步读取 */
+async function count(dir, id, kind) {
+  const spec = KINDS[kind];
+  if (!spec) throw new Error('未知资源类型');
+  const root = gameDirOf(dir, id);
+  const folder = path.join(root, spec.folder);
+  const key = `${folder}|${kind}`;
+  const hit = countCache.get(key);
+  if (hit && Date.now() - hit.t < 4000) return { folder, root, count: hit.count };
+  let count = 0;
+  try {
+    const ents = await fsp.readdir(folder, { withFileTypes: true });
+    for (const e of ents) {
+      if (e.isDirectory()) { count += 1; continue; }
+      const ext = path.extname(e.name).toLowerCase();
+      if (!spec.exts.length || spec.exts.includes(ext)) count += 1;
+    }
+  } catch {}
+  countCache.set(key, { t: Date.now(), count });
+  return { folder, root, count };
 }
 
 const TRASHABLE = ['resourcepacks', 'shaderpacks', 'screenshots'];
@@ -82,4 +118,4 @@ function assertTrashable(file) {
   return p;
 }
 
-module.exports = { list, assertTrashable, KINDS };
+module.exports = { list, count, assertTrashable, KINDS };

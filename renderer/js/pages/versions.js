@@ -548,9 +548,9 @@
         } else lastEl.textContent = '无数据';
       }
       try {
-        const r = await window.smcl.instanceAssets(v.dir, v.id, 'screenshots');
+        const r = await window.smcl.instanceAssetCount(v.dir, v.id, 'screenshots');
         const sh = pane.querySelector('#ovShots');
-        if (sh) sh.textContent = r.items.length ? r.items.length + ' 张截图' : '无数据';
+        if (sh) sh.textContent = r.count ? r.count + ' 张截图' : '无数据';
       } catch {}
     })();
     return pane;
