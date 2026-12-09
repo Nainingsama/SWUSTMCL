@@ -1,24 +1,24 @@
 {
-  "version": "1.2.13",
-  "notes": "1.2.13：修复安装版快捷方式图标找不到文件、截图数量读取卡顿、托盘恢复与旧更新包解压问题；版本详情切换更流畅。",
+  "version": "1.2.14",
+  "notes": "1.2.14：修复 Forge/NeoForge 整合包导入失败、失败任务历史与取消无效，新增版本分组/隐藏实例、返回前进导航、右键复制粘贴和诊断日志导出。",
   "assets": [
     {
-      "name": "app-1.2.13.zip",
-      "size": 209279094,
-      "sha256": "bc21a63ea734d3b86ca3106234e99b7bec5ecf8e2dc6c27782a2f661322a514d",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.13/app-1.2.13.zip"
+      "name": "app-1.2.14.zip",
+      "size": 209289571,
+      "sha256": "e5a798754bba0c29b76881d3e5ebfedaeb2608481e760b63291f39de85d20749",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.14/app-1.2.14.zip"
     },
     {
-      "name": "STMCL-1.2.13-win-x64.zip",
-      "size": 124813997,
-      "sha256": "63007e7dda22726d1104374544c0ef9640c01a3ab1c663a7c9c21d2de2119b75",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.13/STMCL-1.2.13-win-x64.zip"
+      "name": "STMCL-1.2.14-win-x64.zip",
+      "size": 124824533,
+      "sha256": "57f498bba4f8a1ea945b3353c78f3cc7a4853df71b386d974ba5d4994b3f977e",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.14/STMCL-1.2.14-win-x64.zip"
     },
     {
-      "name": "STMCL-1.2.13-Setup-x64.exe",
-      "size": 94477332,
-      "sha256": "fb965b79baa32dd44021536827c8be14a3d063387b637dca0727a0ef736584fa",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.13/STMCL-1.2.13-Setup-x64.exe"
+      "name": "STMCL-1.2.14-Setup-x64.exe",
+      "size": 94401837,
+      "sha256": "8c911fb473794ddca05fb343b711ced70f2e7181e07620da30aeb9c41846f940",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.14/STMCL-1.2.14-Setup-x64.exe"
     }
   ]
 }

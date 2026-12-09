@@ -268,8 +268,9 @@ async function installForgeLike(loader, mc, loaderVersion, instanceId, source, o
   try {
     await net.download(mirror.rewrite(url, source), tmp, { expectZip: true, retries: 1, timeout: 120000, signal: opts.signal });
   } catch (e1) {
+    if (e1 && (e1.aborted || (opts.signal && opts.signal.aborted))) throw e1;
     steps.push('主源下载失败，切换镜像: ' + e1.message);
-    await net.download(loader === 'neoforge' ? urlAlt : mirror.rewrite(url, alt0(source)), tmp, { expectZip: true, retries: 2, timeout: 180000 });
+    await net.download(loader === 'neoforge' ? urlAlt : mirror.rewrite(url, alt0(source)), tmp, { expectZip: true, retries: 2, timeout: 180000, signal: opts.signal });
   }
   steps.push(`安装器已下载：${(net.fileSize(tmp) / 1048576).toFixed(1)} MB`);
 
@@ -303,6 +304,20 @@ async function installForgeLike(loader, mc, loaderVersion, instanceId, source, o
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '';
+    let settled = false;
+    let timer = null;
+    let timeout = null;
+    let onAbort = null;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearInterval(timer);
+      clearTimeout(timeout);
+      if (opts.signal && onAbort) {
+        try { opts.signal.removeEventListener('abort', onAbort); } catch {}
+      }
+      resolve(value);
+    };
     const pipe = (s) => {
       if (!s) return;
       s.setEncoding('utf8');
@@ -313,14 +328,37 @@ async function installForgeLike(loader, mc, loaderVersion, instanceId, source, o
     };
     pipe(child.stdout);
     pipe(child.stderr);
-    child.on('error', (err) => resolve({ code: -1, out: `${out}\n${err.message}` }));
-    child.on('close', (code) => resolve({ code, out }));
-    // 安装器有时不退出，超时强杀并按产物判断成败
-    setTimeout(() => {
+    child.on('error', (err) => finish({ code: -1, out: `${out}\n${err.message}` }));
+    child.on('close', (code) => finish({ code, out }));
+    // 安装器有时长时间不退出：定时报告状态，让任务卡显示仍在工作
+    const startedAt = Date.now();
+    timer = setInterval(() => {
+      const sec = Math.round((Date.now() - startedAt) / 1000);
+      report({ stage: 'run', message: `安装器运行中 ${sec}s（首次安装可能需要几分钟）`, percent: Math.min(68, 40 + Math.round(sec / 15)) });
+    }, 5000);
+    // 用户点取消：立即结束 Java 安装器进程，不能只等 10 分钟超时
+    onAbort = () => {
       try { child.kill(); } catch {}
-      resolve({ code: child.exitCode ?? 0, out, timeout: true });
-    }, 10 * 60 * 1000);
+      finish({ code: -1, out, aborted: true });
+    };
+    if (opts.signal) {
+      if (opts.signal.aborted) onAbort();
+      else opts.signal.addEventListener('abort', onAbort, { once: true });
+    }
+    // 安装器有时不退出，超时强杀并按产物判断成败
+    if (!settled) {
+      timeout = setTimeout(() => {
+        try { child.kill(); } catch {}
+        finish({ code: child.exitCode ?? 0, out, timeout: true });
+      }, 10 * 60 * 1000);
+    }
   });
+
+  if (result.aborted || (opts.signal && opts.signal.aborted)) {
+    const err = new Error('已取消安装');
+    err.aborted = true;
+    throw err;
+  }
 
   steps.push(...result.out.split(/\r?\n/).filter(Boolean).slice(-12));
 
@@ -344,12 +382,27 @@ async function installForgeLike(loader, mc, loaderVersion, instanceId, source, o
   }
 
   if (instanceId && instanceId !== installedId) {
-    // 用户自定义实例名：重名自动加序号后复制版本目录
-    instanceId = uniqueInstanceId(mcDir, instanceId);
+    // 整合包导入会预先创建实例目录并写入 .swustmcl-importing；
+    // 此时必须直接写入这个目录，不能再加序号（否则 modpack.js 找不到 <实例名>.json）
+    const targetDir = path.join(mcDir, 'versions', instanceId);
+    const importing = fs.existsSync(path.join(targetDir, '.swustmcl-importing'));
+    if (!opts.exact && !importing) {
+      // 普通加载器安装：用户指定的实例名已存在时自动加序号，避免覆盖已有实例
+      instanceId = uniqueInstanceId(mcDir, instanceId);
+    }
     safe.assertVersionId(instanceId);
     const from = path.join(mcDir, 'versions', installedId);
     const to = path.join(mcDir, 'versions', instanceId);
     await copyDir(from, to);
+    // 安装器生成的 JSON 以 Forge/NeoForge 版本号命名，复制后必须改成实例名，
+    // 否则 loadVersionJson / modpack 都会报「没有生成实例配置」
+    const oldJson = path.join(to, `${installedId}.json`);
+    const newJson = path.join(to, `${instanceId}.json`);
+    if (installedId !== instanceId && oldJson !== newJson && fs.existsSync(oldJson)) {
+      try { await fsp.rename(oldJson, newJson); } catch {
+        try { await fsp.copyFile(oldJson, newJson); await fsp.unlink(oldJson); } catch {}
+      }
+    }
     installedId = instanceId;
   }
 

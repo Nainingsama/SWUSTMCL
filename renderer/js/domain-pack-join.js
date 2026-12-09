@@ -18,6 +18,34 @@
     try { return await window.smcl.domainPackInstalled(); } catch { return []; }
   }
 
+  // 域服务器未绑定整合包时，玩家为它手动指定的本地实例（按域 + 服务器记忆）
+  const BIND_KEY = 'swustmcl.serverBindings';
+  const instKey = (v) => (v && v.dir ? v.dir : '') + '|' + (v && v.id ? v.id : '');
+  function bindingKey(srv) {
+    const domain = activeDomain();
+    return ((domain && domain.id) || 'personal') + '|'
+      + (srv.id || ((srv.host || '') + ':' + (srv.port || 25565)));
+  }
+  function bindings() {
+    try {
+      const value = JSON.parse(localStorage.getItem(BIND_KEY) || '{}');
+      return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    } catch { return {}; }
+  }
+  function remembered(srv) {
+    const key = bindings()[bindingKey(srv)];
+    if (!key) return null;
+    return installedList().find((v) => instKey(v) === key) || null;
+  }
+  function remember(srv, inst) {
+    if (!srv || !inst) return;
+    try {
+      const map = bindings();
+      map[bindingKey(srv)] = instKey(inst);
+      localStorage.setItem(BIND_KEY, JSON.stringify(map));
+    } catch {}
+  }
+
   function matchingLocal(pack) {
     const mc = String((pack.instance && pack.instance.mcVersion) || '');
     if (!mc) return null;
@@ -245,5 +273,6 @@
     return true;
   }
 
+  window.ServerBindings = { remembered, remember };
   window.DomainPackJoin = { prepareJoin, state, download, launchOnly, join };
 })();

@@ -269,6 +269,8 @@ function setupTray() {
   }
 }
 function createWindow() {
+  // 开发辅助：SMCL_SHOT=1 截图自测时不显示窗口，避免干扰正在使用的启动器
+  const shotMode = !app.isPackaged && (process.env.SMCL_SHOT === '1' || process.argv.includes('--shot'));
   win = new BrowserWindow({
     width: 1280,
     height: 840,
@@ -291,9 +293,34 @@ function createWindow() {
 
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   setupTray();
+  if (shotMode) {
+    try { win.setSkipTaskbar(true); win.webContents.setBackgroundThrottling(false); } catch {}
+  }
 
   win.webContents.on('console-message', (_e, level, message) => {
     if (level >= 2) console.log('[renderer]', message);
+  });
+
+  // 右键菜单：输入框支持剪切/复制/粘贴，选中文本支持复制（Electron 默认没有）
+  win.webContents.on('context-menu', (_event, params) => {
+    const editable = Boolean(params.isEditable);
+    const hasSelection = Boolean(params.selectionText && params.selectionText.trim());
+    if (!editable && !hasSelection) return;
+    const template = editable
+      ? [
+        { role: 'undo', label: '撤销' },
+        { role: 'redo', label: '重做' },
+        { type: 'separator' },
+        { role: 'cut', label: '剪切', enabled: hasSelection },
+        { role: 'copy', label: '复制', enabled: hasSelection },
+        { role: 'paste', label: '粘贴' },
+        { role: 'selectAll', label: '全选' },
+      ]
+      : [
+        { role: 'copy', label: '复制' },
+        { role: 'selectAll', label: '全选' },
+      ];
+    Menu.buildFromTemplate(template).popup({ window: win });
   });
 
   // 阻断一切导航：拖入链接 / window.location 跳转都会重新注入 preload
@@ -333,13 +360,14 @@ function createWindow() {
     const show = () => {
       if (!win || win.isDestroyed() || win.__shown) return;
       win.__shown = true;
+      if (shotMode) return; // 截图测试保持隐藏，只在后台渲染
       win.show();
       if (isDev) win.webContents.openDevTools({ mode: 'detach' });
     };
     win.__showWhenReady = show;
     setTimeout(show, 120);
     // 渲染层异常时兜底显示，避免窗口一直隐藏
-    setTimeout(() => { if (win && !win.isDestroyed() && !win.__shown) { win.__shown = true; win.show(); } }, 5000);
+    if (!shotMode) setTimeout(() => { if (win && !win.isDestroyed() && !win.__shown) { win.__shown = true; win.show(); } }, 5000);
   });
   win.webContents.on('render-process-gone', (_e, details) => {
     log.error(`渲染进程退出：${details && details.reason}，尝试重新加载界面`);
@@ -365,7 +393,6 @@ function createWindow() {
 
   // 开发辅助：SMCL_SHOT=1 [SMCL_SHOT_VIEW=<view>|all] 自动截图后退出（自测 UI 用）。
   // 仅开发模式可用：它会执行 SMCL_SHOT_JS 里的任意脚本，不能留给正式版本。
-  const shotMode = !app.isPackaged && (process.env.SMCL_SHOT === '1' || process.argv.includes('--shot'));
   if (shotMode) {
     win.webContents.once('did-finish-load', () => {
       setTimeout(async () => {
@@ -748,6 +775,8 @@ ipcMain.on('win:minimize', () => { if (win) win.minimize(); });
 ipcMain.on('app:ui-ready', () => {
   if (!win || win.isDestroyed()) return;
   win.__rendererReady = true;
+  // 开发截图模式保持隐藏，避免测试窗口弹到用户桌面
+  if (!app.isPackaged && (process.env.SMCL_SHOT === '1' || process.argv.includes('--shot'))) return;
   if (win.__paintReady && !win.__shown) {
     win.__shown = true;
     win.show();
@@ -2291,6 +2320,60 @@ ipcMain.handle('update:install', async (_e, payload) => {
 // ---------- 日志 ----------
 ipcMain.handle('log:recent', () => log.recent(400));
 ipcMain.on('log:clear', () => log.clear());
+ipcMain.handle('log:export', async (_e, payload) => {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const save = await dialog.showSaveDialog(win, {
+    title: '导出诊断日志',
+    defaultPath: path.join(app.getPath('desktop'), `STMCL-logs-${stamp}.zip`),
+    filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }],
+  });
+  if (save.canceled || !save.filePath) return { ok: false, canceled: true };
+  const AdmZip = require('adm-zip');
+  const zip = new AdmZip();
+  const s = settingsLib.all();
+  const summary = [
+    'STMCL 诊断日志',
+    `导出时间：${new Date().toISOString()}`,
+    `启动器版本：${app.getVersion()}`,
+    `系统：${process.platform} ${process.arch}`,
+    `Electron：${process.versions.electron} / Chromium：${process.versions.chrome} / Node：${process.versions.node}`,
+    `游戏目录：${s.mcDir || ''}`,
+    `Java：${s.javaPath || '(自动检测)'}`,
+    `下载源：${s.downloadSource || 'auto'}`,
+    `系统语言：${app.getLocale()}`,
+    '',
+    '说明：本包包含启动器最近日志、崩溃记录和实例日志，不包含账号密码或访问令牌。',
+  ].join('\n');
+  zip.addFile('summary.txt', Buffer.from(summary, 'utf8'));
+  const recent = log.recent(2000)
+    .map((line) => `${new Date(line.t).toISOString()} [${line.level}] ${line.text}`)
+    .join('\n');
+  zip.addFile('launcher.log', Buffer.from(recent, 'utf8'));
+  const taskHistory = payload && payload.taskHistory;
+  if (typeof taskHistory === 'string' && taskHistory.length > 2 && taskHistory.length < 2 * 1024 * 1024) {
+    try { JSON.parse(taskHistory); zip.addFile('task-history.json', Buffer.from(taskHistory, 'utf8')); } catch {}
+  }
+  for (const crash of [path.join(__dirname, '..', 'crash.log'), path.join(path.dirname(app.getPath('exe')), 'crash.log')]) {
+    try {
+      if (fs.existsSync(crash)) { zip.addLocalFile(crash, '', 'crash.log'); break; }
+    } catch {}
+  }
+  try {
+    const dir = path.join(app.getPath('userData'), 'logs', 'instances');
+    const files = fs.readdirSync(dir)
+      .filter((name) => name.toLowerCase().endsWith('.log'))
+      .map((name) => { try { return { name, mtime: fs.statSync(path.join(dir, name)).mtimeMs }; } catch { return null; } })
+      .filter(Boolean)
+      .sort((a, b) => b.mtime - a.mtime)
+      .slice(0, 20);
+    for (const file of files) {
+      try { zip.addLocalFile(path.join(dir, file.name), 'instances'); } catch {}
+    }
+  } catch {}
+  zip.writeZip(save.filePath);
+  try { shell.showItemInFolder(save.filePath); } catch {}
+  return { ok: true, file: save.filePath };
+});
 ipcMain.handle('game:openLog', async () => {
   // 游戏日志文件在实例目录 logs/ 下；打开最近运行的实例目录
   const dirs = gameDirs();

@@ -140,6 +140,9 @@ body.theme-light .wallpaper-img {
   min-height: 0;
 }
 
+/* 后台处理中：覆盖手型/文本选择等光标，显示系统「后台工作」光标 */
+body.app-busy, body.app-busy * { cursor: progress !important; }
+
 /* ------------------------------------------------------------ 顶部栏 */
 .topbar {
   display: flex;
@@ -161,6 +164,20 @@ body.theme-light .topbar { background: rgba(255, 255, 255, 0.4); }
   letter-spacing: 0.04em;
 }
 .topbar-star { color: var(--accent); font-size: 13px; }
+.nav-histbtn {
+  width: 24px; height: 24px; padding: 0; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; border: 1px solid var(--card-border);
+  background: rgba(255, 255, 255, 0.04); color: var(--text-dim);
+  cursor: pointer; -webkit-app-region: no-drag;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.nav-histbtn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); color: var(--text); border-color: var(--card-border-strong); }
+.nav-histbtn:disabled { opacity: .32; cursor: default; }
+body.theme-light .nav-histbtn { background: rgba(20, 30, 50, 0.05); }
+body.theme-light .nav-histbtn:hover:not(:disabled) { background: rgba(20, 30, 50, 0.1); }
+.topbar-view-icon { display: inline-flex; width: 16px; height: 16px; flex: none; align-items: center; justify-content: center; color: var(--accent); }
+.topbar-view-icon svg { width: 16px; height: 16px; display: block; }
 .topbar-drag { flex: 1; height: 100%; }
 .topbar-actions {
   display: flex;

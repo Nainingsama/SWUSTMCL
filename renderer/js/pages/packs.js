@@ -4,6 +4,9 @@
  */
 (function () {
   const { h, fmtSize } = window.Dom;
+  const errText = (e) => String((e && e.message) || e)
+    .replace(/^Error invoking remote method '[^']+':\s*/, '')
+    .replace(/^Error:\s*/, '');
   let rootEl = null;
   let inspecting = null; // {file, info}
 
@@ -51,7 +54,9 @@
     );
 
     root.append(
-      h('div.section-title', null, '导入整合包'),
+      h('div.section-title', null, '导入整合包',
+        h('span.spacer'),
+        h('button.btn.btn-ghost.btn-xs.pressable', { title: '导出启动器日志、实例日志和失败任务记录', onclick: () => window.exportDiagnostics() }, '导出诊断日志')),
       h('div.card', null, h('div.card-body', null, drop, progWrap)),
       h('div.section-title', null, '导出整合包', h('span.hint', null, '可自选导出内容；PCL/HMCL/YMCL 推荐 PCL 兼容 zip，Modrinth 用 .mrpack')),
       h('div.card', null,
@@ -133,11 +138,14 @@
   async function pickPath(file) {
     window.Toast.info('正在解析整合包…');
     let info;
+    if (window.AppBusy) window.AppBusy.start('pack-inspect');
     try {
       info = await window.smcl.inspectPack(file);
     } catch (e) {
-      window.Toast.error(e.message.replace(/^Error: /, ''));
+      window.Toast.error(errText(e));
       return;
+    } finally {
+      if (window.AppBusy) window.AppBusy.end('pack-inspect');
     }
     inspecting = { file, info };
     showPreview(info);
@@ -197,6 +205,8 @@
     const pct = document.getElementById('packPct');
     const wrap = bar.closest('div[style*="display: none"], div[style*="display:none"]');
     if (wrap) wrap.style.display = 'flex';
+    if (window.Tasks) window.Tasks.begin('导入整合包 ' + (customName || inspecting.info.name), '本地');
+    if (window.AppBusy) window.AppBusy.start('pack-import');
 
     try {
       // 自定义实例名：写入待导入信息（主进程会用同名自动改名逻辑兜底）
@@ -215,8 +225,9 @@
       window.app.refreshInstalled();
       window.app.goto('versions');
     } catch (e) {
-      window.Toast.error(e.message.replace(/^Error: /, ''));
+      window.Toast.error(errText(e));
     } finally {
+      if (window.AppBusy) window.AppBusy.end('pack-import');
       inspecting = null;
       setTimeout(() => { if (wrap) wrap.style.display = 'none'; bar.style.width = '0%'; }, 1800);
     }
@@ -307,7 +318,7 @@
         ),
       );
     } catch (err) {
-      window.Toast.error(err.message.replace(/^Error: /, ''));
+      window.Toast.error(errText(err));
     }
   }
 
@@ -317,13 +328,16 @@
       const dest = await window.smcl.exportPick(format === 'pcl' ? safeName + '-PCL' : safeName, format);
       if (!dest) return;
       window.Toast.info(format === 'pcl' ? '正在打包（含任务书）…' : '正在打包 Modrinth 整合包…');
+      if (window.AppBusy) window.AppBusy.start('pack-export');
       const r = await window.smcl.exportPack(plan.id, dest, plan.gameRoot, format, plan.options || {});
       const d = r.detected;
       window.Toast.success(d
         ? `已导出 ${r.count} 个文件 · ${d.format} · MC ${d.mcVersion || '?'}${d.loader ? ' · ' + d.loader + ' ' + (d.loaderVersion || '') : ''}`
         : `已导出 ${r.count} 个文件 → ${dest}`);
     } catch (e) {
-      window.Toast.error(e.message.replace(/^Error: /, ''));
+      window.Toast.error(errText(e));
+    } finally {
+      if (window.AppBusy) window.AppBusy.end('pack-export');
     }
   }
 
