@@ -194,9 +194,14 @@ contextBridge.exposeInMainWorld('smcl', {
   // 启动器更新
   appInfo: () => ipcRenderer.invoke('app:info'),
   checkUpdate: (opts) => ipcRenderer.invoke('update:check', opts || {}),
+  prepareUpdate: (payload) => ipcRenderer.invoke('update:prepare', payload || {}),
+  applyUpdate: () => ipcRenderer.invoke('update:apply'),
+  updateState: () => ipcRenderer.invoke('update:state'),
   installUpdate: (asset) => ipcRenderer.invoke('update:install', { asset }),
   onUpdateAvailable: (cb) => on('update:available', cb),
   onUpdateProgress: (cb) => on('update:progress', cb),
+  onUpdateState: (cb) => on('update:state', cb),
+  onUpdateReady: (cb) => on('update:ready', cb),
   onUpdateChangelog: (cb) => on('update:changelog', cb),
   onNewRelease: (cb) => on('manifest:latest', cb),
 

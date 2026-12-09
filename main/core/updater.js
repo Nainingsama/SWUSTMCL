@@ -40,6 +40,28 @@ function resolveBase() {
 const UPDATE_BASE = resolveBase();
 const PUBLIC_KEY = String(UPDATE_CONFIG.publicKey || '').trim();
 
+/** 已下载/解压好、等待用户确认重启的更新包 */
+let prepared = null;
+
+function updatesDir() {
+  return path.join(app.getPath('userData'), 'updates');
+}
+
+function preparedFile() {
+  return path.join(updatesDir(), 'prepared.json');
+}
+
+function readPreparedCache() {
+  try {
+    const j = JSON.parse(fs.readFileSync(preparedFile(), 'utf8'));
+    if (!j || typeof j !== 'object' || !j.stagedDir || !j.version) return null;
+    if (!fs.existsSync(j.stagedDir)) return null;
+    return j;
+  } catch {
+    return null;
+  }
+}
+
 function currentVersion() {
   return app.getVersion();
 }
@@ -215,17 +237,34 @@ function explain(zipPath) {
 }
 
 /**
- * 下载并校验更新包，解压到临时目录，然后交由换装脚本完成替换。
+ * 后台预下载更新包：下载 → 体积/SHA-256/zip 结构校验 → 解压到 staged。
+ * 不替换任何程序文件，等用户确认后再调用 apply()。
  * @param {object} asset check() 返回的 asset
  * @param {(p:object)=>void} [onProgress]
  */
-async function install(asset, onProgress) {
+async function prepare(asset, onProgress) {
   const report = (p) => onProgress && onProgress(p);
   if (!app.isPackaged) throw new Error('开发模式下不支持自更新');
-
-  const tmpDir = path.join(app.getPath('userData'), 'updates');
+  if (!asset || !isAllowedUpdateUrl(asset.url)) throw new Error('更新包地址不在允许的皮肤站范围内');
+  const sha256 = String(asset.sha256 || '').toLowerCase();
+  const name = String(asset.name || 'app-update.zip');
+  const version = (name.match(/app-(.+)\.zip/i) || [])[1] || '';
+  const tmpDir = updatesDir();
+  const updateDir = path.join(tmpDir, 'staged');
   await fsp.mkdir(tmpDir, { recursive: true });
-  const zipPath = path.join(tmpDir, asset.name || 'app-update.zip');
+
+  // 已经下载过同一个包：直接复用（应用重启后也能从 prepared.json 恢复）
+  for (const cached of [prepared, readPreparedCache()]) {
+    if (!cached) continue;
+    if (cached.sha256 && sha256 && cached.sha256 !== sha256) continue;
+    if (cached.version && version && cached.version !== version) continue;
+    if (!fs.existsSync(cached.stagedDir)) continue;
+    prepared = { ...cached, stagedDir: cached.stagedDir || updateDir };
+    report({ stage: 'ready', message: '更新包已下载', percent: 100 });
+    return prepared;
+  }
+
+  const zipPath = path.join(tmpDir, name);
 
   // ---------- 下载 ----------
   report({ stage: 'download', message: '下载更新包', percent: 3 });
@@ -295,7 +334,6 @@ async function install(asset, onProgress) {
 
   // ---------- 解压 ----------
   report({ stage: 'extract', message: '解压更新包', percent: 95 });
-  const updateDir = path.join(tmpDir, 'staged');
   await fsp.rm(updateDir, { recursive: true, force: true });
   await fsp.mkdir(updateDir, { recursive: true });
   const zip = new AdmZip(zipPath);
@@ -309,11 +347,35 @@ async function install(asset, onProgress) {
     await fsp.writeFile(dest, entry.getData());
   }
 
-  // ---------- 换装脚本 ----------
-  report({ stage: 'swap', message: '准备换装', percent: 98 });
+  // ---------- 记录预下载结果，等用户确认后再换装 ----------
+  report({ stage: 'ready', message: '更新包已下载', percent: 100 });
+  const info = {
+    version,
+    name,
+    size,
+    sha256,
+    notes: String(asset.notes || ''),
+    stagedDir: updateDir,
+    preparedAt: new Date().toISOString(),
+  };
+  prepared = info;
+  try {
+    await fsp.writeFile(preparedFile(), JSON.stringify(info, null, 2), 'utf8');
+  } catch {}
+  log.info('更新包已下载并校验：v' + (version || name));
+  return info;
+}
+
+/** 用户确认后执行换装；不重新下载。 */
+async function apply() {
+  if (!app.isPackaged) throw new Error('开发模式下不支持自更新');
+  if (!prepared) prepared = readPreparedCache();
+  if (!prepared || !prepared.stagedDir || !fs.existsSync(prepared.stagedDir)) {
+    throw new Error('更新包尚未下载完成，请重新检查更新');
+  }
+  const tmpDir = updatesDir();
+  const updateDir = prepared.stagedDir;
   const appDir = path.dirname(app.getPath('exe'));
-  const version = currentVersion();
-  const newVer = String(asset.name || '').match(/app-(.+)\.zip/i);
   const batPath = path.join(tmpDir, 'swap.bat');
   const bat = [
     '@echo off',
@@ -363,12 +425,18 @@ async function install(asset, onProgress) {
   child.unref();
 
   // 记录更新日志待弹出
-  settingsLib.save({ lastSeenVersion: version });
+  settingsLib.save({ lastSeenVersion: currentVersion() });
   const notes = path.join(tmpDir, 'changelog.md');
-  await fsp.writeFile(notes, asset.notes || '', 'utf8').catch(() => {});
+  await fsp.writeFile(notes, prepared.notes || '', 'utf8').catch(() => {});
 
-  log.info(`更新包已就绪，即将重启完成换装`);
+  log.info('更新包已就绪，即将重启完成换装');
   return { ok: true, restarting: true };
+}
+
+/** 兼容旧调用：下载 + 立即换装。 */
+async function install(asset, onProgress) {
+  await prepare(asset, onProgress);
+  return apply();
 }
 
 /** 启动后调用：若上次完成了更新（版本变化），弹出更新日志 */
@@ -382,4 +450,4 @@ async function showChangelogIfUpdated(mainWindow, checkResult) {
   }
 }
 
-module.exports = { check, install, compareVersion, sha256File: net.sha256File, isZip, explain, isAllowedUpdateUrl, UPDATE_BASE };
+module.exports = { check, prepare, apply, install, compareVersion, sha256File: net.sha256File, isZip, explain, isAllowedUpdateUrl, UPDATE_BASE };

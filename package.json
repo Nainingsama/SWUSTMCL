@@ -1,7 +1,7 @@
 {
   "name": "swustmcl",
   "productName": "STMCL",
-  "version": "1.2.20",
+  "version": "1.2.21",
   "description": "STMCL — 西南科技大学 Minecraft 启动器",
   "main": "main/main.js",
   "author": "SWUSTMCL Contributors",

@@ -8,6 +8,30 @@
 
   // ------------------------------------------------------------ 更新任务（单例 + 持久进度卡）
   let updateJob = null;
+  // 后台自动下载状态（主进程推送），顶栏按钮据此显示进度/确认更新
+  let updateState = { status: 'idle', version: '', percent: 0, message: '' };
+
+  function syncTopbarUpdate() {
+    const btn = document.getElementById('topbarUpdateBtn');
+    if (!btn) return;
+    if (!updateState.version || updateState.status === 'idle' || updateState.status === 'error') {
+      btn.hidden = true;
+      btn.onclick = null;
+      return;
+    }
+    btn.hidden = false;
+    if (updateState.status === 'ready') {
+      btn.className = 'topbar-updatebtn ready';
+      btn.textContent = '确认更新 v' + updateState.version;
+      btn.title = '更新包已下载完成，点击重启安装';
+      btn.onclick = () => window.app.confirmUpdateInstall(updateState.version);
+    } else {
+      btn.className = 'topbar-updatebtn';
+      btn.textContent = '更新下载中 ' + Math.round(updateState.percent || 0) + '%';
+      btn.title = updateState.message || '正在后台下载更新包';
+      btn.onclick = () => window.app.showUpdateProgress();
+    }
+  }
 
   function setUpdateProgress(percent, message) {
     if (!updateJob) return;
@@ -254,24 +278,40 @@
     },
 
     showUpdateProgress() {
+      if (!updateJob) {
+        updateJob = {
+          running: updateState.status === 'downloading',
+          version: updateState.version || '',
+          asset: null,
+          percent: updateState.percent || 0,
+          message: updateState.message || '准备下载…',
+          card: null,
+        };
+      }
       const modalRef = window.Modal.open({
-        title: '启动器更新 ' + (updateJob ? updateJob.version : ''),
+        title: '启动器更新 ' + (updateJob ? updateJob.version : updateState.version),
         body: (el) => el.append(
           h('div.col', { style: { gap: '10px', padding: '16px 0' } },
-            h('div.progress', null, h('div.progress-bar#updBar', { style: { width: (updateJob ? updateJob.percent : 0) + '%' } })),
+            h('div.progress', null, h('div.progress-bar#updBar', { style: { width: (updateJob ? updateJob.percent : updateState.percent) + '%' } })),
             h('div.progress-meta', null,
-              h('span#updMsg', null, (updateJob && updateJob.message) || '准备下载…'),
-              h('span#updPct', null, Math.round(updateJob ? updateJob.percent : 0) + '%'),
+              h('span#updMsg', null, (updateJob && updateJob.message) || updateState.message || '准备下载…'),
+              h('span#updPct', null, Math.round(updateJob ? updateJob.percent : updateState.percent) + '%'),
             ),
           ),
         ),
         footer: [h('button.btn.pressable', { onclick: () => modalRef.close(false) }, '后台继续')],
       });
-      setTimeout(() => { if (updateJob) setUpdateProgress(updateJob.percent, updateJob.message); }, 30);
+      setTimeout(() => {
+        const percent = updateJob ? updateJob.percent : updateState.percent;
+        const message = (updateJob && updateJob.message) || updateState.message;
+        setUpdateProgress(percent, message);
+      }, 30);
     },
 
     showUpdateModal(r) {
       if (updateJob && updateJob.running) { this.showUpdateProgress(); return; }
+      const ready = updateState.status === 'ready' && updateState.version === r.version;
+      const downloading = updateState.status === 'downloading' && updateState.version === r.version;
       let modalRef = null;
       modalRef = window.Modal.open({
         title: `启动器更新 ${r.version}`,
@@ -283,6 +323,11 @@
             ),
             h('div.changelog.mt-12', null, r.notes || '（无更新日志）'),
           ];
+          if (ready) {
+            nodes.push(h('div.muted.mt-12', null, '更新包已在后台下载并校验完成，确认后会重启安装。'));
+          } else if (downloading) {
+            nodes.push(h('div.muted.mt-12', null, `正在后台下载：${Math.round(updateState.percent || 0)}%`));
+          }
           if (!r.asset) {
             nodes.push(h('div.muted.mt-12', null, '皮肤站还没有提供可自动安装的更新包，请前往皮肤站手动下载。'));
           }
@@ -292,43 +337,70 @@
         footer: [
           h('button.btn.pressable', { onclick: () => modalRef.close(false) }, '稍后'),
           r.asset
-            ? h('button.btn.btn-primary.pressable', {
-                onclick: async () => {
-                  const body = modalRef.bodyEl;
-                  window.Dom.clear(body).append(
-                    h('div.col', { style: { gap: '10px', padding: '20px 0' } },
-                      h('div.progress', null, h('div.progress-bar#updBar', { style: { width: '0%' } })),
-                      h('div.progress-meta', null, h('span#updMsg', null, '准备下载…'), h('span#updPct', null, '')),
-                    ),
-                  );
-                  try {
-                    await window.smcl.installUpdate(r.asset);
-                    window.Toast.success('更新包校验完成，即将重启换装…');
-                  } catch (e) {
-                    const msg = String(e.message || e).replace(/^Error: /, '');
-                    modalRef.close(false);
-                    // 下载失败：给出皮肤站的手动下载兜底
-                    const assetUrl = r.asset && r.asset.url;
-                    const manual = Array.isArray(r.manual) ? r.manual : [];
-                    const fallback = (manual.find((item) => item.kind === 'setup') || manual[0] || {}).url || assetUrl || r.htmlUrl;
-                    window.Modal.confirm({
-                      title: '更新包下载失败',
-                      message: msg,
-                      detail: '可以前往皮肤站手动下载安装包，下载完直接安装/覆盖即可。',
-                      okText: '打开下载页',
-                    }).then(async (ok) => {
-                      if (!ok) return;
-                      for (const u of [...manual.map((item) => item.url), assetUrl, r.htmlUrl, fallback].filter(Boolean)) {
-                        try { await window.smcl.openUrl(u); return; } catch {}
+            ? ready
+              ? h('button.btn.btn-primary.pressable', { onclick: () => window.app.confirmUpdateInstall(r.version) }, '重启并安装')
+              : downloading
+                ? h('button.btn.btn-primary.pressable', { onclick: () => window.app.showUpdateProgress() }, '查看下载进度')
+                : h('button.btn.btn-primary.pressable', {
+                    onclick: async () => {
+                      const body = modalRef.bodyEl;
+                      updateJob = { running: true, version: r.version, asset: r.asset, percent: 0, message: '准备下载…', card: null };
+                      window.Dom.clear(body).append(
+                        h('div.col', { style: { gap: '10px', padding: '20px 0' } },
+                          h('div.progress', null, h('div.progress-bar#updBar', { style: { width: '0%' } })),
+                          h('div.progress-meta', null, h('span#updMsg', null, '准备下载…'), h('span#updPct', null, '0%')),
+                        ),
+                      );
+                      try {
+                        await window.smcl.prepareUpdate({ version: r.version, asset: r.asset, notes: r.notes });
+                        setUpdateProgress(100, '下载完成，准备重启换装…');
+                        await window.smcl.applyUpdate();
+                        window.Toast.success('更新包校验完成，即将重启换装…');
+                      } catch (e) {
+                        updateJob = null;
+                        modalRef.close(false);
+                        window.app.showUpdateFailure(r, e);
                       }
-                      window.Toast.error('无法打开浏览器，请手动访问 ' + (fallback || r.htmlUrl || '皮肤站'));
-                    });
-                  }
-                },
-              }, '下载并安装')
+                    },
+                  }, '下载并安装')
             : h('button.btn.btn-primary.pressable', { onclick: () => window.smcl.openUrl(r.htmlUrl || 'https://www.swustmc.com/').catch(() => {}) }, '前往下载'),
         ],
       });
+    },
+
+    /** 自动/手动更新失败：统一给皮肤站手动下载兜底 */
+    showUpdateFailure(r, e) {
+      const msg = String((e && e.message) || e).replace(/^Error: /, '');
+      const assetUrl = r.asset && r.asset.url;
+      const manual = Array.isArray(r.manual) ? r.manual : [];
+      const fallback = (manual.find((item) => item.kind === 'setup') || manual[0] || {}).url || assetUrl || r.htmlUrl;
+      window.Modal.confirm({
+        title: '更新包下载失败',
+        message: msg,
+        detail: '可以前往皮肤站手动下载安装包，下载完直接安装/覆盖即可。',
+        okText: '打开下载页',
+      }).then(async (ok) => {
+        if (!ok) return;
+        for (const u of [...manual.map((item) => item.url), assetUrl, r.htmlUrl, fallback].filter(Boolean)) {
+          try { await window.smcl.openUrl(u); return; } catch {}
+        }
+        window.Toast.error('无法打开浏览器，请手动访问 ' + (fallback || r.htmlUrl || '皮肤站'));
+      });
+    },
+
+    async confirmUpdateInstall(version) {
+      const ok = await window.Modal.confirm({
+        title: '安装启动器更新',
+        message: `重启并安装 v${version}？`,
+        detail: '启动器会关闭并自动完成替换；账号、实例和配置都会保留。',
+        okText: '重启并安装',
+      });
+      if (!ok) return;
+      try {
+        await window.smcl.applyUpdate();
+      } catch (e) {
+        window.Toast.error('安装失败：' + String((e && e.message) || e));
+      }
     },
   };
 
@@ -763,10 +835,33 @@
       window.Store.set({ updateInfo: r });
       Pages.home.onShow && Pages.home.onShow();
     });
+    window.smcl.onUpdateState((s) => {
+      if (!s) return;
+      updateState = { ...updateState, ...s };
+      syncTopbarUpdate();
+      if (updateJob && s.status === 'ready') setUpdateProgress(100, '更新包已下载');
+    });
+    window.smcl.onUpdateReady((r) => {
+      updateState = { status: 'ready', version: r.version, percent: 100, message: '更新包已下载' };
+      syncTopbarUpdate();
+      if (updateJob) setUpdateProgress(100, '下载完成，准备重启换装…');
+      window.Toast.success(`v${r.version} 更新包已下载，可在顶部确认更新`);
+    });
     window.smcl.onUpdateProgress((p) => {
+      if (p && p.percent != null) {
+        updateState.percent = p.percent;
+        if (updateState.status !== 'ready') updateState.status = 'downloading';
+      }
+      if (p && p.message) updateState.message = p.message;
+      syncTopbarUpdate();
       if (!updateJob) return;
       setUpdateProgress(p.percent != null ? p.percent : null, p.message || '');
     });
+    window.smcl.updateState().then((s) => {
+      if (!s) return;
+      updateState = { ...updateState, ...s };
+      syncTopbarUpdate();
+    }).catch(() => {});
     window.smcl.onUpdateChangelog(({ version, notes }) => {
       let modalRef = null;
       modalRef = window.Modal.open({

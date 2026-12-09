@@ -837,13 +837,67 @@ async function startManifestWatch() {
   setInterval(checkOnce, CHECK_MS);
 }
 
-// ------------------------------------------------------------ 启动器自更新巡查
+// ------------------------------------------------------------ 启动器自更新巡查 + 后台预下载
+let bgUpdate = { status: 'idle', version: '', percent: 0, message: '', asset: null };
+let bgPreparePromise = null;
+
+function updateStatePayload() {
+  return {
+    status: bgUpdate.status,
+    version: bgUpdate.version,
+    percent: bgUpdate.percent,
+    message: bgUpdate.message,
+  };
+}
+
+/**
+ * 后台下载并校验更新包；下载完成后只进入 ready 状态，
+ * 真正换装要等用户在顶栏点“确认更新”。
+ */
+function prepareUpdate(version, asset, notes) {
+  if (!asset || !core.updater.isAllowedUpdateUrl(asset.url)) {
+    return Promise.reject(new Error('更新地址无效'));
+  }
+  if (bgUpdate.status === 'ready' && bgUpdate.version === version) {
+    return Promise.resolve(updateStatePayload());
+  }
+  if (bgPreparePromise) return bgPreparePromise;
+  bgUpdate = { status: 'downloading', version, percent: 0, message: '准备下载…', asset };
+  send('update:state', updateStatePayload());
+  bgPreparePromise = (async () => {
+    try {
+      await core.updater.prepare({ ...asset, notes: notes || '' }, (p) => {
+        if (p && typeof p.percent === 'number') bgUpdate.percent = p.percent;
+        if (p && p.message) bgUpdate.message = p.message;
+        send('update:progress', p);
+        send('update:state', updateStatePayload());
+      });
+      bgUpdate = { status: 'ready', version, percent: 100, message: '更新包已下载', asset };
+      send('update:state', updateStatePayload());
+      send('update:ready', { version, asset });
+      return updateStatePayload();
+    } catch (e) {
+      bgUpdate = { status: 'error', version, percent: 0, message: String((e && e.message) || e), asset };
+      send('update:state', updateStatePayload());
+      throw e;
+    } finally {
+      bgPreparePromise = null;
+    }
+  })();
+  return bgPreparePromise;
+}
+
 function startUpdateWatch() {
   if (!app.isPackaged || !settingsLib.all().autoUpdateCheck) return;
   const run = async () => {
     try {
       const r = await core.updater.check({ silent: true });
-      if (r.available) send('update:available', r);
+      if (r.available && r.asset) {
+        send('update:available', r);
+        prepareUpdate(r.version, r.asset, r.notes).catch((e) => {
+          log.warn('后台下载更新失败：' + (e && e.message));
+        });
+      }
     } catch {}
   };
   setTimeout(run, 15000);
@@ -2492,18 +2546,45 @@ ipcMain.handle('update:check', async (_e, opts = {}) => {
   return r;
 });
 
+ipcMain.handle('update:state', () => updateStatePayload());
+
+ipcMain.handle('update:prepare', async (_e, payload) => {
+  const asset = payload && payload.asset;
+  const version = String((payload && payload.version) || '');
+  return prepareUpdate(version, asset, payload && payload.notes);
+});
+
+let updateApplyPromise = null;
+ipcMain.handle('update:apply', async () => {
+  if (updateApplyPromise) return updateApplyPromise;
+  busy.update = true;
+  updateApplyPromise = (async () => {
+    try {
+      const r = await core.updater.apply();
+      setTimeout(() => app.exit(0), 1200);
+      return r;
+    } finally {
+      busy.update = null;
+      updateApplyPromise = null;
+    }
+  })();
+  return updateApplyPromise;
+});
+
 let updateInstallPromise = null;
 ipcMain.handle('update:install', async (_e, payload) => {
   const asset = payload && payload.asset;
   if (!asset || !core.updater.isAllowedUpdateUrl(asset.url)) {
     throw new Error('更新地址无效');
   }
+  const version = (String(asset.name || '').match(/app-(.+)\.zip/i) || [])[1] || '';
   // 重复点击复用同一个下载任务，不再报「已有更新任务在进行」
   if (updateInstallPromise) return updateInstallPromise;
-  busy.update = true;
   updateInstallPromise = (async () => {
     try {
-      const r = await core.updater.install(asset, (p) => send('update:progress', p));
+      await prepareUpdate(version, asset, asset.notes);
+      busy.update = true;
+      const r = await core.updater.apply();
       setTimeout(() => app.exit(0), 1200);
       return r;
     } finally {
