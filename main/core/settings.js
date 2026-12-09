@@ -26,6 +26,7 @@ function portableMcDir() {
 }
 
 const DEFAULTS = {
+  rev: 0, // 设置写版本：渲染层用它丢弃迟到的旧 settings 事件/回包
   mcDir: portableMcDir(),
   extraDirs: [],
   dirNames: {}, // 自定义启动器/目录显示名：{ 'D:\\PCL\\.minecraft': 'PCL' }
@@ -94,6 +95,7 @@ function load() {
   cache = {
     ...DEFAULTS,
     ...disk,
+    rev: Number.isFinite(Number(disk.rev)) ? Number(disk.rev) : 0,
     resolution: { ...DEFAULTS.resolution, ...(disk.resolution || {}) },
     wallpaper: { ...DEFAULTS.wallpaper, ...(disk.wallpaper || {}) },
   };
@@ -108,9 +110,10 @@ function all() {
 }
 
 function save(patch = {}) {
-  const next = { ...load(), ...patch };
-  if (patch.resolution) next.resolution = { ...load().resolution, ...patch.resolution };
-  if (patch.wallpaper) next.wallpaper = { ...load().wallpaper, ...patch.wallpaper };
+  const prev = load();
+  const next = { ...prev, ...patch, rev: (Number(prev.rev) || 0) + 1 };
+  if (patch.resolution) next.resolution = { ...prev.resolution, ...patch.resolution };
+  if (patch.wallpaper) next.wallpaper = { ...prev.wallpaper, ...patch.wallpaper };
   if (patch.extraDirs && !Array.isArray(patch.extraDirs)) next.extraDirs = load().extraDirs;
   cache = next;
   try {

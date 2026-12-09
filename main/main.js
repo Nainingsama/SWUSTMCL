@@ -1665,6 +1665,7 @@ ipcMain.handle('modpack:install', async (_e, payload) => {
       installLoader: async (loader, mc, lv, instanceId, onProgress) => {
         await core.loaders.install(loader, mc, lv, instanceId, (settingsLib.all().downloadSource === 'bmcl' ? 'bmcl' : 'mojang'), onProgress, { signal: ctl.signal, exact: true });
       },
+      resolveCurseforgeFile: (projectId, fileId) => core.content.resolveCurseforgeFile(projectId, fileId),
     });
     // 校验依赖完整性（含 Fabric 模组前置）
     if (r.id) {
@@ -2280,7 +2281,7 @@ ipcMain.handle('wallpaper:pick', async (_e, slot) => {
   const s = settingsLib.save({ wallpaper: { ...cur, enabled: true, ...patch } });
   const theme = wall.theme(r.name);
   send('settings:changed', s);
-  return { ...r, theme, url: wall.urlFor(r.name) };
+  return { ...r, settings: s, theme, url: wall.urlFor(r.name) };
 });
 
 // 从轮换列表移除一张（并删除文件）
@@ -2288,12 +2289,16 @@ ipcMain.handle('wallpaper:remove', (_e, name) => {
   const n = String(name || '');
   const cur = settingsLib.all().wallpaper || {};
   const images = (cur.images || []).filter((x) => x !== n);
+  // 轮换列表清空且没有其它槽位时，旧版单图 image 也一起清掉，避免它继续作为
+  // 夜间 fallback 使用户以为“所有导入图都删了，配色却还在”。
+  const clearLegacy = images.length === 0 && !cur.imageLight && !cur.dayImage && !cur.nightImage;
+  const next = { ...cur, images, image: clearLegacy ? '' : cur.image };
   // 其他槽位仍在引用时不删文件
-  const stillUsed = [cur.image, cur.imageLight, cur.dayImage, cur.nightImage, ...images].includes(n);
+  const stillUsed = [next.image, next.imageLight, next.dayImage, next.nightImage, ...images].includes(n);
   if (wall.isManaged(n) && !stillUsed) {
     try { fs.unlinkSync(path.join(wall.root(), n)); } catch {}
   }
-  const s = settingsLib.save({ wallpaper: { ...cur, images } });
+  const s = settingsLib.save({ wallpaper: next });
   send('settings:changed', s);
   return s;
 });
@@ -2303,23 +2308,36 @@ ipcMain.handle('wallpaper:clear', (_e, slot) => {
   const fieldOf = { day: 'dayImage', night: 'nightImage', light: 'imageLight', image: 'image' };
   const field = fieldOf[slot] || 'imageLight';
   const patch = { [field]: '' };
-  // 仅当该槽位没有其它图片引用的文件时清理磁盘
-  const removed = cur[field];
-  const keep = [cur.image, cur.imageLight, cur.dayImage, cur.nightImage, ...(cur.images || [])]
-    .filter((x) => x && x !== removed);
-  if (removed && !keep.includes(removed)) {
+  const affected = [cur[field]].filter(Boolean);
+  const next = { ...cur, ...patch };
+  // 旧版本只有 image 字段；夜间槽实际显示的是它。清夜间时必须一并清掉，
+  // 否则 image 会作为 fallback 继续生效（表现为“清了还保留最后一张配色”）。
+  if (slot === 'night') {
+    if (cur.image) affected.push(cur.image);
+    next.image = '';
+  }
+  // 所有导入图都清空后，别让历史 image 字段继续冒充用户壁纸。
+  const anyUserImage = [next.image, next.imageLight, next.dayImage, next.nightImage, ...(next.images || [])]
+    .some(Boolean);
+  if (!anyUserImage) next.image = '';
+  // 仅删除不再被任何槽位引用的文件
+  const keep = [next.image, next.imageLight, next.dayImage, next.nightImage, ...(next.images || [])]
+    .filter(Boolean);
+  const removeNames = [...new Set(affected)];
+  if (removeNames.length && removeNames.every((name) => !keep.includes(name))) {
     if (keep.length) wall.prune(keep);
     else wall.clearAll();
   }
-  const stillAny = keep.length > 0;
-  const s = settingsLib.save({ wallpaper: { ...cur, ...patch, enabled: stillAny && Boolean(cur.enabled) } });
+  // 清除导入图后应回落到内置预设壁纸，而不是把整个壁纸层关掉。
+  const s = settingsLib.save({ wallpaper: { ...next, enabled: Boolean(cur.enabled) } });
   send('settings:changed', s);
   return s;
 });
 
 ipcMain.handle('wallpaper:palette', (_e, payload) => {
-  const name = String((payload && payload.image) || '');
-  return wall.theme(name);
+  // image 兼容旧调用；source 可传导入文件名，或 assets/default-wallpaper*.png 预设路径
+  const source = String((payload && (payload.source || payload.image)) || '');
+  return wall.theme(source);
 });
 
 // ---------- 显卡偏好 ----------

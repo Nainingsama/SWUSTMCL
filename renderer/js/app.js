@@ -470,17 +470,8 @@
       cfReady: state.cfReady || false,
     });
 
-    // 主题先行，避免闪白
+    // 主题先行，避免闪白。Theme 会按当前实际壁纸（含内置预设）异步取色。
     window.Theme.applyAll(state.settings, null);
-    // 壁纸取色缓存
-    if (state.settings && state.settings.wallpaper && (state.settings.wallpaper.image || state.settings.wallpaper.imageLight)) {
-      try {
-        const slotImg = state.settings.theme === 'light' ? state.settings.wallpaper.imageLight : state.settings.wallpaper.image;
-        const t = await window.smcl.wallpaperPalette(slotImg || state.settings.wallpaper.image || state.settings.wallpaper.imageLight);
-        window.Store.set({ wallpaperTheme: t });
-        window.Theme.applyAll(state.settings, t);
-      } catch {}
-    }
 
     // 域上下文（个人域 / 站点型域）：先同步账号，再渲染首页
     try {
@@ -541,8 +532,14 @@
 
     // ---------- 事件：设置变更 ----------
     window.smcl.onSettingsChanged((s) => {
+      const cur = window.Store.get('settings');
+      if (
+        cur && s &&
+        Number.isFinite(s.rev) && Number.isFinite(cur.rev) &&
+        s.rev < cur.rev
+      ) return; // 丢弃迟到的旧 settings 事件
       window.Store.set({ settings: s });
-      window.Theme.applyAll(s, window.Store.get('wallpaperTheme'));
+      window.Theme.applyAll(window.Store.get('settings') || s, window.Store.get('wallpaperTheme'));
     });
 
     // ---------- 全局下载任务卡（类似 PCL 的悬浮进度） ----------

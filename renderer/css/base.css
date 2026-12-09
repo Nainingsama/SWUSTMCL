@@ -10,6 +10,7 @@
   --accent-2: #4b8df0;
   --accent-soft: rgba(22, 104, 220, 0.18);
   --accent-text: #dbe8ff;
+  --accent-contrast: #ffffff;
 
   /* 表面与文字 */
   --bg: #0b0e14;
@@ -99,6 +100,7 @@ input, select {
   will-change: transform; /* 强制独立合成层：壁纸 blur/缩放只算一次，滚动不再重绘 */
   background-size: cover;
   background-position: center;
+  background-repeat: no-repeat;
   opacity: var(--wall-opacity, 0.6);
   filter: blur(var(--wall-blur, 0px));
   transform: scale(calc(1 + var(--wall-blur-scale, 0)));

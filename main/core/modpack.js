@@ -377,23 +377,34 @@ async function importPack(file, info, hooks = {}) {
   const signal = hooks.signal || null;
   await net.pool(todo, Math.min(24, Math.max(1, todo.length)), async (f) => {
     if (signal && signal.aborted) { const e = new Error('已取消'); e.aborted = true; throw e; }
-    const rel = safe.safeEntryName(f.path);
+    let rel = safe.safeEntryName(f.path);
+    let cf = null;
+    // CurseForge manifest 只有 projectID/fileID，没有文件名：先解析出真实文件名与目标目录
+    if (!rel && f.projectID && hooks.resolveCurseforgeFile) {
+      try {
+        cf = await hooks.resolveCurseforgeFile(f.projectID, f.fileID);
+        const sub = (cf && (cf.dir === 'shaderpacks' || cf.dir === 'resourcepacks')) ? cf.dir : 'mods';
+        rel = cf && cf.fileName ? sub + '/' + cf.fileName : '';
+      } catch (e) {
+        if (e && e.aborted) throw e;
+        warnings.push(`CurseForge ${f.projectID}/${f.fileID}：${e.message}`);
+        return;
+      }
+    }
     if (!rel) return;
     const dest = safe.safeJoin(instanceDir, rel);
     await fsp.mkdir(path.dirname(dest), { recursive: true });
     report({ stage: 'files', message: `下载清单文件 ${done + 1}/${todo.length} · ${path.basename(rel)}`, percent: Math.min(96, 72 + Math.round((done / Math.max(1, todo.length)) * 24)) });
     try {
-      if (f.projectID && hooks.resolveCurseforgeFile) {
-        const cf = await hooks.resolveCurseforgeFile(f.projectID, f.fileID);
-        await netDownloadFirst(cf.urls || [], dest, cf.hashes || {}, f.size || 0, signal, (n) => { progress.set(rel, f.size ? n / f.size : 0); emitProgress(); });
-      } else {
+      if (cf) {
+        await netDownloadFirst(cf.urls || [], dest, cf.hashes || {}, cf.size || 0, signal, (n) => { progress.set(rel, cf.size ? n / cf.size : 0); emitProgress(); });
+      } else if (f.downloads && f.downloads.length) {
         await netDownloadFirst(f.downloads || [], dest, f.hashes || {}, f.size || 0, signal, (n) => { progress.set(rel, f.size ? n / f.size : 0); emitProgress(); });
       }
     } catch (e) {
       if (e && e.aborted) throw e;
       warnings.push(`${path.basename(rel)}：${e.message}`);
-      if (f.env && f.env.client === 'unsupported') return;
-      if (f.required === false) return;
+      return;
     }
     done += 1;
     progress.set(rel, 1);

@@ -1,5 +1,24 @@
 {
-  "version": "1.2.25",
-  "notes": "1.2.25：修复从域下载的服务端 Forge 整合包缺少 client srg/extra/forge-client 导致无法启动的问题；安装和启动前会自动运行 Forge 安装器补齐。",
-  "assets": []
+  "version": "1.2.26",
+  "notes": "1.2.26：合并 1.2.25；修复 CurseForge 整合包只解包 overrides 导致缺少大量模组；修复壁纸取色偏背景、预设壁纸不参与取色、深浅色切换壁纸/导入按钮消失与填充方式无效。",
+  "assets": [
+    {
+      "name": "app-1.2.26.zip",
+      "size": 209346633,
+      "sha256": "134440bd86c9b5dc57e80b7150e5c6286b96ee3b52ea275cc326416059f66168",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.26/app-1.2.26.zip"
+    },
+    {
+      "name": "STMCL-1.2.26-win-x64.zip",
+      "size": 124881633,
+      "sha256": "85e34b7b9904d4bae3e5954ddbae110f4f6b4a38201b3880d9de4c9524758399",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.26/STMCL-1.2.26-win-x64.zip"
+    },
+    {
+      "name": "STMCL-1.2.26-Setup-x64.exe",
+      "size": 94418182,
+      "sha256": "83b7e50b82c202163b0c427dd3f01b2f88c147234307ab5973c04eb04ea1bebc",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.26/STMCL-1.2.26-Setup-x64.exe"
+    }
+  ]
 }

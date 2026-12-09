@@ -420,4 +420,55 @@ async function install(payload, onProgress, opts = {}) {
   return { ok: true, files: results };
 }
 
-module.exports = { search, versions, planInstall, install, chineseAlias, hasCfKey };
+
+/**
+ * 解析 CurseForge 清单里的 projectID/fileID：返回文件名、下载地址、大小与 SHA-1。
+ * 整合包 manifest 只有数字 ID，没有文件名，必须先查文件接口。
+ */
+const cfProjectDirCache = new Map();
+async function cfProjectDir(projectId) {
+  const key = String(projectId);
+  if (cfProjectDirCache.has(key)) return cfProjectDirCache.get(key);
+  let dir = 'mods';
+  try {
+    const r = await cfFetch(`/mods/${encodeURIComponent(projectId)}`);
+    const p = (r && r.data) ? r.data : r;
+    const cls = Number(p && p.classId);
+    if (cls === 6552) dir = 'shaderpacks';
+    else if (cls === 12) dir = 'resourcepacks';
+  } catch {}
+  cfProjectDirCache.set(key, dir);
+  return dir;
+}
+
+async function resolveCurseforgeFile(projectId, fileId) {
+  const f = await cfFetch(`/mods/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`);
+  const file = (f && f.data) ? f.data : f;
+  if (!file || !file.fileName) throw new Error('CurseForge 文件信息不完整');
+  const urls = [];
+  if (file.downloadUrl) urls.push(file.downloadUrl);
+  // 作者关闭第三方下载时 API 不返直链；按 CF 文件 CDN 规则补一个（与 PCL 相同）
+  const id = Number(file.id || fileId);
+  if (id && file.fileName) {
+    const n = String(id);
+    const prefix = n.slice(0, Math.max(1, n.length - 3));
+    const suffix = n.slice(-3);
+    const fallback = `https://mediafilez.forgecdn.net/files/${prefix}/${suffix}/${encodeURIComponent(file.fileName)}`;
+    if (!urls.includes(fallback)) urls.push(fallback);
+  }
+  const hashes = {};
+  for (const h of file.hashes || []) {
+    if (!h || !h.value) continue;
+    if (h.algo === 1 || String(h.algo).toLowerCase() === 'sha1') hashes.sha1 = String(h.value).toLowerCase();
+    if (h.algo === 2 || String(h.algo).toLowerCase() === 'md5') hashes.md5 = String(h.value).toLowerCase();
+  }
+  return {
+    fileName: safe.safeEntryName(file.fileName),
+    dir: await cfProjectDir(projectId),
+    urls,
+    hashes,
+    size: Number(file.fileLength) || 0,
+  };
+}
+
+module.exports = { search, versions, planInstall, install, chineseAlias, hasCfKey, resolveCurseforgeFile };

@@ -3,6 +3,15 @@
 本项目所有值得记录的变更都会写在这里，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.2.26] - 2026-12-10
+
+### 修复
+- CurseForge 整合包导入只解包 overrides，`manifest.json` 里的项目文件（mods 等）全部没有下载，启动后报大量 missing mod（如 Epic Fight、Armourers Workshop、Sword Soaring）
+- 现在按 projectID/fileID 解析真实文件名并下载到 `mods` / `resourcepacks` / `shaderpacks`；下载失败会出现在导入警告里，不再静默完成
+- 跟随壁纸取色偏背景色：改为前景优先取色（背景中位色 + Lab 色差 + 居中 + 饱和度加权），预设壁纸也参与取色
+- 快速切换深/浅色时预设壁纸概率消失、导入壁纸按钮概率消失：修复双层交叉淡入误清前台层与设置事件竞态（设置增加 rev 版本保护）
+- 切换「铺满/完整/拉伸」填充方式不生效：来源不变时也会更新图层 class；清除全部导入图片后会正确回落到预设壁纸配色
+
 ## [1.2.25] - 2026-12-10
 
 ### 修复

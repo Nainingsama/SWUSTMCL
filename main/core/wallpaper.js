@@ -6,17 +6,20 @@
  * smcl-wall://local/<文件名> 读取。不直接放 file: URL 的原因：
  *   - img-src 放开 file: 等于允许渲染层探测磁盘任意图片；
  *   - 自定义协议只认「本目录 + 本模块生成的文件名」，穿越在校验阶段即被挡掉。
- * 还包含主题取色：从壁纸提取主色生成整套配色，纯灰图回落校徽蓝。
+ * 还包含主题取色：前景优先提取主体色生成整套配色；无主体时用整图主色，纯灰图回落校徽蓝。
  */
 const fs = require('fs');
 const path = require('path');
 const { app, dialog, protocol, net, nativeImage } = require('electron');
 const { pathToFileURL } = require('url');
+const palette = require('./palette');
 
 const SCHEME = 'smcl-wall';
 const HOST = 'local';
 const MAX_BYTES = 32 * 1024 * 1024;
 const NAME_RE = /^wall-[0-9]{10,16}\.(png|jpg|webp|gif|bmp|avif)$/;
+// 内置预设壁纸：渲染层用 assets/... 路径引用，主进程只认这几个文件名
+const PRESET_RE = /^assets\/(default-wallpaper(?:-day|-light)?\.png)$/;
 
 function root() {
   return path.join(app.getPath('userData'), 'wallpapers');
@@ -132,11 +135,7 @@ function clearAll() {
 }
 
 // ------------------------------------------------------------------ 取色
-/**
- * 轻量取色：缩到 48×48，HSL 过滤近黑/近白/灰像素，色相做圆周平均
- * （直接算术平均会让红与紫混成品红），权重 = 饱和度 × 中间明度接近度。
- * 纯灰图没有任何有效像素 → 返回 null → 上层回落校徽蓝。
- */
+/** HSL → HEX，用于生成深/浅两套主题色。 */
 function hslToHex(h, s, l) {
   const hue = ((h % 360) + 360) % 360;
   const c = (1 - Math.abs(2 * l - 1)) * s;
@@ -154,52 +153,43 @@ function rgbaOf(hex, alpha) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
+function resolveFile(source) {
+  const value = String(source || '');
+  if (isManaged(value)) return path.join(root(), value);
+  const preset = PRESET_RE.exec(value);
+  if (!preset) return '';
+  // 预设图在 renderer/assets；打包后位于 app.asar 内，fs 可直接读
+  return path.join(app.getAppPath(), 'renderer', 'assets', preset[1]);
+}
+
 function sample(name) {
-  if (!exists(name)) return null;
+  const file = resolveFile(name);
+  if (!file) return null;
   let img;
   try {
-    img = nativeImage.createFromPath(path.join(root(), name));
+    // 导入图保留 createFromPath（对 webp/gif/avif 支持更完整）；
+    // 预设图可能位于 app.asar 内，用 buffer 读取更稳。
+    img = isManaged(name)
+      ? nativeImage.createFromPath(file)
+      : nativeImage.createFromBuffer(fs.readFileSync(file));
   } catch {
     return null;
   }
   if (!img || img.isEmpty()) return null;
   const { width, height } = img.getSize();
   if (!width || !height) return null;
-  const small = img.resize({ width: 48, height: 48, quality: 'good' });
+  // 96×96 足够做颜色统计；比 48×48 更能保住小主体/边缘。
+  const small = img.resize({ width: 96, height: 96, quality: 'good' });
+  const dimensions = small.getSize();
   const bmp = small.getBitmap(); // BGRA
   if (!bmp || bmp.length < 4) return null;
-
-  let cx = 0, sy = 0, weight = 0, satSum = 0, satN = 0;
-  let lumSum = 0, lumN = 0;
-  for (let i = 0; i + 3 < bmp.length; i += 4) {
-    const b = bmp[i] / 255, g = bmp[i + 1] / 255, r = bmp[i + 2] / 255;
-    const max = Math.max(r, g, b);
-    const min = Math.min(r, g, b);
-    const l = (max + min) / 2;
-    const d = max - min;
-    lumSum += l; lumN += 1;
-    if (d < 0.02) continue; // 灰色对色相没有信息量
-    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    if (l < 0.12 || l > 0.94) continue;
-    if (s < 0.1) continue;
-    let h;
-    if (max === r) h = ((g - b) / d) % 6;
-    else if (max === g) h = (b - r) / d + 2;
-    else h = (r - g) / d + 4;
-    h *= 60;
-    const rad = (h * Math.PI) / 180;
-    const w = s * (1 - Math.abs(l - 0.5) * 1.1);
-    cx += Math.cos(rad) * w;
-    sy += Math.sin(rad) * w;
-    weight += w;
-    satSum += s;
-    satN += 1;
+  try {
+    return palette.analyzeBGRA(bmp, dimensions.width, dimensions.height, {
+      seed: 20240601,
+    });
+  } catch {
+    return null;
   }
-  const lum = lumN ? lumSum / lumN : null;
-  if (!satN || weight < 0.5) return { h: null, s: null, lum }; // 纯灰 / 近灰图：色相回落，但亮度可用
-  const hue = (Math.atan2(sy, cx) * 180) / Math.PI;
-  const sat = Math.min(0.78, Math.max(0.44, (satSum / satN) * 1.35));
-  return { h: (hue + 360) % 360, s: sat, lum };
 }
 
 /**
@@ -207,11 +197,13 @@ function sample(name) {
  * sampled=false 表示取色失败（含纯灰图），h/s 用校徽蓝的色相。
  */
 function theme(name) {
-  const smp = sample(name);
-  const base = smp && smp.h != null ? smp : null;
-  const h = base ? base.h : 214;
-  const s = base ? base.s : 0.68;
-  const lum = smp && smp.lum != null ? Math.round(smp.lum * 100) / 100 : null;
+  const analysis = sample(name);
+  const base = analysis && analysis.sampled && analysis.hue != null ? analysis : null;
+  const h = base ? base.hue : 214;
+  // 保留原有展示层饱和度夹取，避免主题太灰或过艳；色相来自前景优先取色。
+  const rawSat = base ? base.sat : 0.68;
+  const s = base ? Math.min(0.78, Math.max(0.44, rawSat * 1.35)) : 0.68;
+  const lum = analysis && analysis.lum != null ? Math.round(analysis.lum * 100) / 100 : null;
   const darkBase = hslToHex(h, s, 0.6);
   const darkBase2 = hslToHex(h, s, 0.73);
   const lightBase = hslToHex(h, s, 0.42);
@@ -221,6 +213,13 @@ function theme(name) {
     lum,
     hue: Math.round(h),
     sat: Math.round(s * 100) / 100,
+    scene: analysis ? analysis.scene : null,
+    confidence: analysis ? analysis.confidence : 0,
+    primary: analysis ? analysis.primary : null,
+    main_tone: analysis ? analysis.main_tone : null,
+    theme_source: analysis ? analysis.theme_source : null,
+    fallback_used: Boolean(analysis && analysis.fallback_used),
+    source: String(name || ''),
     dark: { base: darkBase, base2: darkBase2, soft: rgbaOf(darkBase, 0.18) },
     light: { base: lightBase, base2: lightBase2, soft: rgbaOf(lightBase, 0.13) },
   };

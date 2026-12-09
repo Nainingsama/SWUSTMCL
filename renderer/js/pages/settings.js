@@ -5,12 +5,13 @@
 (function () {
   const { h, fmtSize } = window.Dom;
   let rootEl = null;
-  let wallpaperThemeCache = null;
+  let themeUnsub = null;
 
   const set = (patch) => window.smcl.save(patch).then((s) => window.Store.set({ settings: s })).catch((e) => window.Toast.error(e.message.replace(/^Error: /, '')));
 
   function render(root) {
     rootEl = root;
+    if (themeUnsub) { themeUnsub(); themeUnsub = null; }
     window.Dom.clear(root);
     const s = window.Store.get('settings') || {};
 
@@ -310,16 +311,23 @@
     async function importTo(slot, label) {
       try {
         const r = await window.smcl.wallpaperPick(slot);
-        if (r && r.theme) { wallpaperThemeCache = r.theme; window.Store.set({ wallpaperTheme: r.theme }); }
-        window.Theme.applyAll(window.Store.get('settings'), r && r.theme);
+        if (!r) return; // 用户取消选择
+        // 主进程回包已带最新 settings，直接落 Store，避免 settings 事件乱序导致 UI/按钮状态滞后
+        const next = r.settings || window.Store.get('settings');
+        const theme = r.theme || null;
+        window.Store.set({ settings: next, wallpaperTheme: theme });
+        window.Theme.applyAll(next, theme);
         window.Toast.success(label + '已导入');
         renderAll();
       } catch (e) { window.Toast.error(String(e.message || e).replace(/^Error: /, '')); }
     }
     async function clearSlot(slot, label) {
       try {
-        await window.smcl.wallpaperClear(slot);
-        window.Theme.applyAll(window.Store.get('settings'), null);
+        const next = await window.smcl.wallpaperClear(slot);
+        const settings = next || window.Store.get('settings');
+        // 清掉旧主题，Theme 会按回落后的预设壁纸重新取色
+        window.Store.set({ settings, wallpaperTheme: null });
+        window.Theme.applyAll(settings, null);
         window.Toast.success(label + '已清除');
         renderAll();
       } catch (e) { window.Toast.error(String(e.message || e).replace(/^Error: /, '')); }
@@ -345,8 +353,10 @@
           style: { color: '#ff6369' },
           onclick: async () => {
             try {
-              await window.smcl.wallpaperRemove(name);
-              window.Theme.applyAll(window.Store.get('settings'), null);
+              const next = await window.smcl.wallpaperRemove(name);
+              const settings = next || window.Store.get('settings');
+              window.Store.set({ settings, wallpaperTheme: null });
+              window.Theme.applyAll(settings, null);
               window.Toast.success('已移除');
               renderAll();
             } catch (e) { window.Toast.error(String(e.message || e).replace(/^Error: /, '')); }
@@ -367,22 +377,39 @@
     const dim = slider(wp.dim ?? 0.35, 0, 0.85, 0.05, (v) => saveWp({ dim: v }), (v) => Math.round(v * 100) + '%');
     const ui = slider(wp.ui ?? 0.78, 0.35, 1, 0.05, (v) => saveWp({ ui: v }), (v) => Math.round(v * 100) + '%');
 
-    // 主题色
-    let sampled = wallpaperThemeCache || window.Store.get('wallpaperTheme');
-    const accentSeg = segGroup(['brand', 'wallpaper'], ['固定校徽蓝', '跟随壁纸取色'], s.accent || 'brand', (v) => {
-      set({ accent: v }).then(() => window.Theme.applyAll(window.Store.get('settings'), sampled));
+    // 主题色：主题对象由 Theme 按“当前实际壁纸”维护，这里只订阅展示。
+    let sampled = window.Store.get('wallpaperTheme') || null;
+    const currentTheme = () => window.Store.get('wallpaperTheme') || null;
+    const sampledHint = h('div.faint.mt-8', null);
+    const updateSampledHint = () => {
+      if (sampled && sampled.sampled) {
+        sampledHint.textContent = `已从壁纸提取${sampled.theme_source === 'main_tone' ? '整图主色' : '主体色'}：色相 ${sampled.hue}°`;
+      } else if (sampled) {
+        sampledHint.textContent = '壁纸接近纯灰，已自动回落到校徽蓝';
+      } else if (wp.enabled) {
+        sampledHint.textContent = '正在从当前壁纸取色…';
+      } else {
+        sampledHint.textContent = '启用壁纸后可跟随取色';
+      }
+    };
+    updateSampledHint();
+    themeUnsub = window.Store.on('wallpaperTheme', (theme) => {
+      sampled = theme || null;
+      if (sampledHint.isConnected) updateSampledHint();
     });
-    const sampledHint = h('div.faint.mt-8', null,
-      sampled ? (sampled.sampled ? `已从壁纸提取主色：色相 ${sampled.hue}°` : '壁纸接近纯灰，已自动回落到校徽蓝') : '导入壁纸后可跟随取色');
+    const accentSeg = segGroup(['brand', 'wallpaper'], ['固定校徽蓝', '跟随壁纸取色'], s.accent || 'brand', (v) => {
+      set({ accent: v }).then(() => window.Theme.applyAll(window.Store.get('settings'), currentTheme()));
+    });
 
     const themeSeg = segGroup(['dark', 'light'], ['深色', '浅色'], s.theme || 'dark', (v) => {
-      set({ theme: v }).then(() => window.Theme.applyAll(window.Store.get('settings'), sampled));
+      // 切深/浅色可能换到另一张预设图，不能沿用旧主题；让 Theme 重新解析
+      set({ theme: v }).then(() => window.Theme.applyAll(window.Store.get('settings'), null));
     });
 
     function saveWp(patch) {
       const cur = (window.Store.get('settings') || {}).wallpaper || {};
       const next = { ...cur, ...patch, enabled: patch.enabled ?? cur.enabled ?? true };
-      return set({ wallpaper: next }).then(() => window.Theme.applyAll(window.Store.get('settings'), sampled));
+      return set({ wallpaper: next }).then(() => window.Theme.applyAll(window.Store.get('settings'), currentTheme()));
     }
 
     const modeRows = mode === 'daynight'
@@ -422,7 +449,7 @@
         h('div.field.mt-8', null, h('span.field-label', null, '界面玻璃不透明度'), ui),
         h('hr.divider'),
         row('主题模式', '', themeSeg, true),
-        row('主题色', '从壁纸提取主色生成整套配色；纯灰图自动回落校徽蓝', accentSeg, true),
+        row('主题色', '从壁纸提取主体色生成整套配色；无明确主体时使用整图主色；纯灰图自动回落校徽蓝', accentSeg, true),
         sampledHint,
       ),
     );
@@ -473,10 +500,10 @@
         row('第三方软件兼容', '搜狗输入法的云组件会让启动器闪退；开启后启动时自动临时结束这些组件（不影响打字，可在搜狗设置里根治）', autoFixInjectors),
         row('显卡偏好', '把 javaw.exe 写入 Windows「按应用设置图形性能」；开启后每次启动启动器都会重新写入，注册表被驱动更新清掉也能恢复', gpuCell, true),
         row('新版本提醒', '后台每 5 分钟检查 Minecraft 新正式版，弹系统通知', autoCheck),
-        row('启动器更新', '从皮肤站检查签名更新包（Ed25519 签名 / SHA-256 / zip 结构校验）', h('div.row', null, updateBtn, autoUpdate)),
+        row('启动器更新', '检查 GitHub Release 增量更新包（体积 / SHA-256 / zip 结构三重校验）', h('div.row', null, updateBtn, autoUpdate)),
         row('诊断日志', '导出启动器最近日志、崩溃记录和最近 20 个实例日志（zip，不含账号密码）', h('button.btn.btn-sm.pressable', { onclick: () => window.exportDiagnostics() }, '导出日志')),
         row('关于', `星启 STMCL v${(window.Store.state.version || '')} · MIT License`,
-          h('button.btn.btn-ghost.btn-sm', { onclick: () => window.smcl.openUrl('https://www.swustmc.com/').catch(() => {}) }, '官网')),
+          h('button.btn.btn-ghost.btn-sm', { onclick: () => window.smcl.openUrl('https://github.com/Nainingsama/SWUSTMCL').catch(() => {}) }, 'GitHub')),
       ),
     );
   }
@@ -494,11 +521,11 @@
       if (/fetch failed|连接更新服务器|network|ENOTFOUND|ETIMEDOUT/i.test(msg)) {
         window.Modal.confirm({
           title: '无法连接更新服务器',
-          message: '当前网络无法访问皮肤站更新服务。',
-          detail: '请稍后重试，或直接前往皮肤站手动下载安装包。',
-          okText: '打开皮肤站',
+          message: '当前网络无法访问 GitHub（更新检查和下载都会被限制）。',
+          detail: '可以前往 Releases 页面手动下载；如果页面也打不开，给下载链接加加速前缀，例如 https://gh-proxy.com/ 加在原链接前。',
+          okText: '打开下载页',
         }).then((ok) => {
-          if (ok) window.smcl.openUrl('https://www.swustmc.com/launcher.html').catch(() => {});
+          if (ok) window.smcl.openUrl('https://github.com/Nainingsama/SWUSTMCL/releases').catch(() => {});
         });
       } else {
         window.Toast.error(msg);

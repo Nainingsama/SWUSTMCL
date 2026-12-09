@@ -75,7 +75,7 @@ body.theme-light .card {
 .btn-primary {
   background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 72%, #7ab0ff));
   border-color: transparent;
-  color: #fff;
+  color: var(--accent-contrast, #fff);
   box-shadow: 0 4px 18px var(--accent-soft), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 .btn-primary:hover {
@@ -235,7 +235,7 @@ input[type="range"].slider::-webkit-slider-thumb:hover { transform: scale(1.15);
   transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 .seg-item:hover { color: var(--text); }
-.seg-item.active { background: var(--accent); color: #fff; box-shadow: 0 2px 10px var(--accent-soft); }
+.seg-item.active { background: var(--accent); color: var(--accent-contrast, #fff); box-shadow: 0 2px 10px var(--accent-soft); }
 
 /* 单选组 */
 .radio-row { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -483,7 +483,7 @@ body.theme-light .seg { background: rgba(255, 255, 255, 0.95); border-color: rgb
 .seg { background: rgba(14, 18, 28, 0.85); }
 body.theme-light .seg-item { color: rgba(28, 35, 48, 0.72); }
 body.theme-light .seg-item:hover { color: #1c2330; }
-body.theme-light .seg-item.active { background: var(--accent); color: #fff; }
+body.theme-light .seg-item.active { background: var(--accent); color: var(--accent-contrast, #fff); }
 body.theme-light .input, body.theme-light textarea.input, body.theme-light .select {
   background: rgba(255, 255, 255, 0.92); border-color: rgba(20, 30, 50, 0.14); color: #1c2330;
 }
@@ -493,7 +493,7 @@ body.theme-light .btn {
   color: #1c2330; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 body.theme-light .btn:hover { background: rgba(255, 255, 255, 0.92); }
-body.theme-light .btn-primary { background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 72%, #7ab0ff)); color: #fff; border-color: transparent; } /* 白底覆盖会压掉基础渐变，必须显式补回 */
+body.theme-light .btn-primary { background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 72%, #7ab0ff)); color: var(--accent-contrast, #fff); border-color: transparent; } /* 白底覆盖会压掉基础渐变，必须显式补回 */
 body.theme-light .btn-ghost { background: transparent; color: rgba(28, 35, 48, 0.66); }
 body.theme-light .btn-ghost:hover { background: rgba(20, 30, 50, 0.06); color: #1c2330; }
 body.theme-light .btn-danger { background: rgba(200, 50, 55, 0.1); color: #b3261e; }

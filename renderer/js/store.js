@@ -29,6 +29,14 @@
   function set(patch) {
     const changed = [];
     for (const [k, v] of Object.entries(patch)) {
+      // 设置写版本保护：IPC 事件与 invoke 回包可能乱序，旧 rev 不能覆盖新状态。
+      if (
+        k === 'settings' && v && state.settings &&
+        Number.isFinite(v.rev) && Number.isFinite(state.settings.rev) &&
+        v.rev < state.settings.rev
+      ) {
+        continue;
+      }
       if (state[k] !== v) {
         state[k] = v;
         changed.push(k);
