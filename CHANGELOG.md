@@ -3,6 +3,15 @@
 本项目所有值得记录的变更都会写在这里，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.2.25] - 2026-12-10
+
+### 修复
+- 从域下载的服务端 Forge 整合包缺少安装器本地生成的 `client-…-srg.jar`、`client-…-extra.jar`、`forge-…-client.jar`，启动时报 `Invalid paths argument, contained no existing paths`
+- 安装整合包时自动检测并运行对应 Forge 安装器补齐客户端库
+- 已安装的受损实例在启动前也会自动补全，不需要重新下载整合包
+- 加载器安装支持指定游戏目录，不再固定写默认 `.minecraft`
+- 新增 `test/loaders.test.js` 覆盖 Forge 客户端库缺失检测
+
 ## [1.2.24] - 2026-12-10
 
 ### 修复

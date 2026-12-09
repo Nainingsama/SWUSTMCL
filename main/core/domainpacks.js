@@ -18,6 +18,7 @@ const versions = require('./versions');
 const dirs = require('./dirs');
 const domains = require('./domains');
 const installLib = require('./install');
+const loaders = require('./loaders');
 const log = require('./log');
 
 const API_PREFIX = '/api/plugins/launcher-domain';
@@ -489,6 +490,19 @@ async function installPack({ domainId, packId, serverId, mcDir, instanceId, onPr
   const versionJson = pack.instance && pack.instance.versionJson;
   if (!versionJson || typeof versionJson !== 'object') throw new Error('整合包缺少版本配置，无法安装');
   const source = settingsLib.all().downloadSource === 'bmcl' ? 'bmcl' : 'mojang';
+  // 服务端导出的 Forge 整合包往往缺少安装器本地生成的 client srg/extra/forge-client，
+  // 直接启动会报 “contained no existing paths”，安装时先补齐。
+  try {
+    const forgeMiss = loaders.missingForgeClient(targetMcDir, versionJson);
+    if (forgeMiss) {
+      if (onProgress) onProgress({ stage: 'loader', message: `正在生成 Forge ${forgeMiss.loaderVersion} 客户端库…`, percent: 1 });
+      await loaders.ensureForgeClient(versionJson, targetMcDir, source, (p) => {
+        if (onProgress) onProgress({ stage: 'loader', message: p.message || '正在生成 Forge 客户端库…', percent: p.percent || 0 });
+      });
+    }
+  } catch (e) {
+    throw new Error('整合包缺少 Forge 客户端库，自动补全失败：' + ((e && e.message) || e));
+  }
   if (onProgress) onProgress({ stage: 'base', message: '正在准备基础版本与依赖…', percent: 1 });
   await installLib.install(id, { meta: { ...versionJson }, mcDir: targetMcDir }, source, (p) => {
     if (onProgress) onProgress({ stage: 'base', message: p.message || '正在安装基础版本…', percent: p.percent || 0 });

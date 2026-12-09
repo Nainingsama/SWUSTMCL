@@ -1421,6 +1421,34 @@ async function launchGame(payload, signal) {
     }
   }
 
+  // Forge 客户端库补全：从服务端导出的整合包可能缺少安装器本地生成的三个库
+  try {
+    const forgeRoot = dir || settingsLib.ensureGameDir();
+    const forgeMiss = core.loaders.missingForgeClient(forgeRoot, meta);
+    if (forgeMiss) {
+      log.info(`启动前检测到 Forge ${forgeMiss.loaderVersion} 客户端库缺失，正在补全…`);
+      send('install:progress', {
+        id, stage: 'preflight', cancelKey: 'launch',
+        message: `正在生成 Forge ${forgeMiss.loaderVersion} 客户端库…`, percent: 1,
+      });
+      await core.loaders.ensureForgeClient(
+        meta, forgeRoot, s.downloadSource === 'bmcl' ? 'bmcl' : 'mojang',
+        (p) => {
+          send('install:progress', {
+            id, stage: 'preflight', cancelKey: 'launch',
+            message: p.message || '正在补全 Forge 客户端库…',
+            percent: Math.max(1, Math.min(99, Math.round(p.percent || 0))),
+          });
+        },
+        { signal, javaPath },
+      );
+      log.info('Forge 客户端库补全完成');
+    }
+  } catch (e) {
+    if (e && e.aborted) throw new Error('已取消启动');
+    throw new Error('Forge 客户端库补全失败：' + ((e && e.message) || e));
+  }
+
   // 账号：正版续期 / 皮肤站注入
   let account = null;
   let authlibJar = '';

@@ -1,5 +1,5 @@
 {
-  "version": "1.2.24",
-  "notes": "1.2.24：更新流程自检修复：换装后清理 .ready 和重复的 SWUSTMCL.exe；重启启动器会立即恢复已下载的确认更新入口；新增更新逻辑回归测试。",
+  "version": "1.2.25",
+  "notes": "1.2.25：修复从域下载的服务端 Forge 整合包缺少 client srg/extra/forge-client 导致无法启动的问题；安装和启动前会自动运行 Forge 安装器补齐。",
   "assets": []
 }

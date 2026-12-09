@@ -249,7 +249,7 @@ async function installFabricQuilt(loader, mc, loaderVersion, instanceId, source,
  */
 async function installForgeLike(loader, mc, loaderVersion, instanceId, source, onProgress, opts = {}) {
   const report = (p) => onProgress && onProgress(p);
-  const mcDir = ensureMcDir();
+  const mcDir = opts.mcDir ? path.resolve(String(opts.mcDir)) : ensureMcDir();
   const tmp = path.join(appTmp(), `installer-${Date.now()}.jar`);
   const steps = [];
 
@@ -280,7 +280,8 @@ async function installForgeLike(loader, mc, loaderVersion, instanceId, source, o
   const s = settingsLib.all();
   const javas = await javaLib.detect({ mcDirs: [mcDir], preferred: s.javaPath || '', deep: true });
   const needMajor = pickInstallerJavaMajor(mc);
-  const jvm = javaLib.pick(javas, needMajor) || javas[0];
+  const jvm = (opts.javaPath ? { java: String(opts.javaPath) } : null)
+    || javaLib.pick(javas, needMajor) || javas[0];
   if (!jvm) throw new Error('未找到可用的 Java，请先在设置里指定 java.exe（支持 D 盘等非系统盘）');
 
   // Forge/NeoForge 安装器要求存在 launcher_profiles.json（纯净目录里没有）
@@ -438,6 +439,72 @@ async function copyDir(src, dest) {
   }
 }
 
+function gameArg(meta, key) {
+  const args = (meta && meta.arguments && meta.arguments.game) || [];
+  for (let i = 0; i < args.length - 1; i += 1) {
+    if (args[i] === key && typeof args[i + 1] === 'string') return args[i + 1];
+  }
+  return '';
+}
+
+/**
+ * Forge 的 client srg / extra / forge-client 三个产物由安装器本地生成，
+ * 不能直接从 Maven 下载。一些从服务端导出的整合包版本 JSON 缺少它们，
+ * 导致 Forge 启动时报 “contained no existing paths”。
+ */
+function forgeClientPaths(mcDir, meta) {
+  const clean = (v) => (/^[0-9A-Za-z._-]+$/.test(String(v || '')) ? String(v) : '');
+  const mc = clean((meta && meta.clientVersion) || gameArg(meta, '--fml.mcVersion'));
+  const mcp = clean(gameArg(meta, '--fml.mcpVersion'));
+  const lv = clean(gameArg(meta, '--fml.forgeVersion'));
+  if (!mc || !mcp || !lv) return null;
+  const root = path.join(mcDir, 'libraries');
+  const client = `${mc}-${mcp}`;
+  const forge = `${mc}-${lv}`;
+  try {
+    return {
+      mc,
+      mcp,
+      loaderVersion: lv,
+      paths: [
+        safe.safeJoin(root, 'net', 'minecraft', 'client', client, `client-${client}-srg.jar`),
+        safe.safeJoin(root, 'net', 'minecraft', 'client', client, `client-${client}-extra.jar`),
+        safe.safeJoin(root, 'net', 'minecraftforge', 'forge', forge, `forge-${forge}-client.jar`),
+      ],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function missingForgeClient(mcDir, meta) {
+  const info = forgeClientPaths(mcDir, meta);
+  if (!info) return null;
+  // 完整版本 JSON 已经包含这三个库时，交给正常的安装/修复流程下载
+  const names = ((meta && meta.libraries) || []).map((l) => String((l && l.name) || ''));
+  const hasSrg = names.some((n) => n.startsWith('net.minecraft:client:') && n.endsWith(':srg'));
+  const hasExtra = names.some((n) => n.startsWith('net.minecraft:client:') && n.endsWith(':extra'));
+  const hasForgeClient = names.some((n) => n.startsWith('net.minecraftforge:forge:') && n.endsWith(':client'));
+  if (hasSrg && hasExtra && hasForgeClient) return null;
+  const missing = info.paths.filter((p) => {
+    try {
+      const st = fs.statSync(p);
+      return st.size < 1024 || !net.isZipFile(p);
+    } catch {
+      return true;
+    }
+  });
+  if (!missing.length) return null;
+  return { ...info, missing };
+}
+
+async function ensureForgeClient(meta, mcDir, source, onProgress, opts = {}) {
+  const missing = missingForgeClient(mcDir, meta);
+  if (!missing) return { ok: true, skipped: true };
+  const id = `${missing.mc}-forge-${missing.loaderVersion}`;
+  return install('forge', missing.mc, missing.loaderVersion, id, source, onProgress, { ...opts, mcDir });
+}
+
 /**
  * 加载器统一入口。原版底座缺失时自动先装原版再装加载器。
  */
@@ -445,7 +512,7 @@ async function install(loader, mc, loaderVersion, instanceId, source, onProgress
   const signal = opts.signal || null;
   const abortIf = () => { if (signal && signal.aborted) { const e = new Error('已取消'); e.aborted = true; throw e; } };
   const report = (p) => onProgress && onProgress(p);
-  const mcDir = ensureMcDir();
+  const mcDir = opts.mcDir ? path.resolve(String(opts.mcDir)) : ensureMcDir();
 
   // 底座缺失自动补装
   let hasVanilla = true;
@@ -460,7 +527,7 @@ async function install(loader, mc, loaderVersion, instanceId, source, onProgress
     const entry = (manifest.versions || []).find((v) => v.id === mc);
     if (!entry) throw new Error(`版本清单里找不到 ${mc}`);
     const { install: installVanilla } = require('./install');
-    const r = await installVanilla(mc, entry, source || 'bmcl', (p) =>
+    const r = await installVanilla(mc, { ...entry, mcDir }, source || 'bmcl', (p) =>
       report({ ...p, message: `原版底座：${p.message}`, percent: Math.round((p.percent || 0) * 0.6) }), { signal }
     );
     if (!r.ok) throw new Error(`原版底座安装失败：${r.error}`);
@@ -476,4 +543,4 @@ async function install(loader, mc, loaderVersion, instanceId, source, onProgress
   return installForgeLike(loader, mc, loaderVersion, instanceId, source, onProgress, opts);
 }
 
-module.exports = { install, listLoaderVersions, FORGE_PROMO };
+module.exports = { install, listLoaderVersions, missingForgeClient, ensureForgeClient, FORGE_PROMO };
