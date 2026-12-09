@@ -4,14 +4,14 @@
   "assets": [
     {
       "name": "app-1.2.15.zip",
-      "size": 209163595,
-      "sha256": "599ef6e12e11ea8924fc63984c2719a9816cb97026049d067291ff69ba466655",
+      "size": 209293547,
+      "sha256": "8cadcd8bc717d7de4a44e8f2b6fe0422685a54f3da67d13dee6550fc361d3a67",
       "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.15/app-1.2.15.zip"
     },
     {
       "name": "STMCL-1.2.15-win-x64.zip",
-      "size": 124763522,
-      "sha256": "4b3fe1256fa6f8bbf310a5bb5eb0d252fce303fa5bb3d93fa76c1913ff17710e",
+      "size": 124828498,
+      "sha256": "4e4776aedaa00de30de6a99d5f95b4ebff2fed694c621a940b73377330532c20",
       "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.15/STMCL-1.2.15-win-x64.zip"
     },
     {
