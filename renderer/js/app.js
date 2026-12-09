@@ -276,19 +276,18 @@
       modalRef = window.Modal.open({
         title: `启动器更新 ${r.version}`,
         body: (el) => {
-          el.append(
+          const nodes = [
             h('div.row', null,
               h('span.badge.badge-green', null, `v${r.current} → v${r.version}`),
               r.asset ? h('span.faint', null, `${(r.asset.size / 1048576).toFixed(1)} MB · SHA-256 校验`) : null,
             ),
             h('div.changelog.mt-12', null, r.notes || '（无更新日志）'),
-            Array.isArray(r.manual) && r.manual.length
-              ? h('div.row.mt-12', null, r.manual.map((item) => h('button.btn.btn-ghost.btn-sm.pressable', {
-                  onclick: () => window.smcl.openUrl(item.url).catch(() => {}),
-                }, item.kind === 'setup' ? '下载安装包' : '下载便携包')))
-              : null,
-            r.asset ? null : h('div.muted.mt-12', null, '皮肤站还没有提供可自动安装的更新包，请前往皮肤站手动下载。'),
-          );
+          ];
+          if (!r.asset) {
+            nodes.push(h('div.muted.mt-12', null, '皮肤站还没有提供可自动安装的更新包，请前往皮肤站手动下载。'));
+          }
+          // 手动安装包只在下载失败时作为兜底，不干扰正常的一键更新流程
+          el.append(...nodes.filter(Boolean));
         },
         footer: [
           h('button.btn.pressable', { onclick: () => modalRef.close(false) }, '稍后'),
