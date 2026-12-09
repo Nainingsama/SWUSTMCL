@@ -473,10 +473,10 @@
         row('第三方软件兼容', '搜狗输入法的云组件会让启动器闪退；开启后启动时自动临时结束这些组件（不影响打字，可在搜狗设置里根治）', autoFixInjectors),
         row('显卡偏好', '把 javaw.exe 写入 Windows「按应用设置图形性能」；开启后每次启动启动器都会重新写入，注册表被驱动更新清掉也能恢复', gpuCell, true),
         row('新版本提醒', '后台每 5 分钟检查 Minecraft 新正式版，弹系统通知', autoCheck),
-        row('启动器更新', '检查 GitHub Release 增量更新包（体积 / SHA-256 / zip 结构三重校验）', h('div.row', null, updateBtn, autoUpdate)),
+        row('启动器更新', '从皮肤站检查签名更新包（Ed25519 签名 / SHA-256 / zip 结构校验）', h('div.row', null, updateBtn, autoUpdate)),
         row('诊断日志', '导出启动器最近日志、崩溃记录和最近 20 个实例日志（zip，不含账号密码）', h('button.btn.btn-sm.pressable', { onclick: () => window.exportDiagnostics() }, '导出日志')),
         row('关于', `星启 STMCL v${(window.Store.state.version || '')} · MIT License`,
-          h('button.btn.btn-ghost.btn-sm', { onclick: () => window.smcl.openUrl('https://github.com/Nainingsama/SWUSTMCL').catch(() => {}) }, 'GitHub')),
+          h('button.btn.btn-ghost.btn-sm', { onclick: () => window.smcl.openUrl('https://www.swustmc.com/').catch(() => {}) }, '官网')),
       ),
     );
   }
@@ -494,11 +494,11 @@
       if (/fetch failed|连接更新服务器|network|ENOTFOUND|ETIMEDOUT/i.test(msg)) {
         window.Modal.confirm({
           title: '无法连接更新服务器',
-          message: '当前网络无法访问 GitHub（更新检查和下载都会被限制）。',
-          detail: '可以前往 Releases 页面手动下载；如果页面也打不开，给下载链接加加速前缀，例如 https://gh-proxy.com/ 加在原链接前。',
-          okText: '打开下载页',
+          message: '当前网络无法访问皮肤站更新服务。',
+          detail: '请稍后重试，或直接前往皮肤站手动下载安装包。',
+          okText: '打开皮肤站',
         }).then((ok) => {
-          if (ok) window.smcl.openUrl('https://github.com/Nainingsama/SWUSTMCL/releases').catch(() => {});
+          if (ok) window.smcl.openUrl('https://www.swustmc.com/launcher.html').catch(() => {});
         });
       } else {
         window.Toast.error(msg);

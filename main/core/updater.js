@@ -1,25 +1,44 @@
 'use strict';
 /**
- * 启动器在线更新（免安装包的增量更新）。
+ * 启动器在线更新（从皮肤站更新）。
  *
- * 流程：查 GitHub Release → 下载 app-<version>.zip（体积校验 + SHA-256 +
- * zip 结构校验）→ 解压到临时目录 → 生成换装脚本（不直接覆盖当前运行的
- * 文件，等本进程退出后由脚本完成换装）→ 重启后弹出更新日志。
+ * 流程：请求皮肤站签名 manifest → 校验 Ed25519 签名与版本 → 下载 app-<version>.zip
+ * （体积 + SHA-256 + zip 结构校验）→ 解压到临时目录 → 生成换装脚本，等本进程
+ * 退出后由脚本完成替换 → 重启后弹出更新日志。
  */
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
-const { app, shell } = require('electron');
+const { app } = require('electron');
 const AdmZip = require('adm-zip');
 
 const net = require('./net');
 const settingsLib = require('./settings');
 const log = require('./log');
 
-const REPO = 'Nainingsama/SWUSTMCL';
-const API = `https://api.github.com/repos/${REPO}`;
+const UPDATE_CONFIG = require('../update-config.json');
 const TIMEOUT = 15000;
+
+function resolveBase() {
+  const configured = (!app.isPackaged && process.env.STMCL_UPDATE_BASE)
+    || UPDATE_CONFIG.baseUrl
+    || 'https://www.swustmc.com';
+  let url;
+  try {
+    url = new URL(String(configured).trim());
+  } catch {
+    throw new Error('更新服务器地址格式不正确');
+  }
+  const local = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
+    throw new Error('更新服务器地址必须是 HTTPS（本地开发除外）');
+  }
+  return url.toString().replace(/\/+$/, '');
+}
+
+const UPDATE_BASE = resolveBase();
+const PUBLIC_KEY = String(UPDATE_CONFIG.publicKey || '').trim();
 
 function currentVersion() {
   return app.getVersion();
@@ -36,69 +55,139 @@ function compareVersion(a, b) {
   return 0;
 }
 
-/**
- * 镜像版本清单：仓库根目录的 version.json（jsDelivr / gh-proxy 均可访问）
- * 结构：{ version, notes, assets: [{ name, size, sha256, url }] }
- */
-const VERSION_JSON_SOURCES = [
-  'https://cdn.jsdelivr.net/gh/Nainingsama/SWUSTMCL@main/version.json',
-  'https://gh-proxy.com/https://raw.githubusercontent.com/Nainingsama/SWUSTMCL/main/version.json',
-  'https://ghproxy.net/https://raw.githubusercontent.com/Nainingsama/SWUSTMCL/main/version.json',
-];
-
-async function latestFromMirror() {
-  for (const url of VERSION_JSON_SOURCES) {
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT), headers: { 'User-Agent': 'SWUSTMCL-Updater' } });
-      if (!res.ok) continue;
-      const j = await res.json();
-      if (!j || !j.version) continue;
-      const assets = (j.assets || []).map((a) => ({
-        name: a.name,
-        size: Number(a.size) || 0,
-        browser_download_url: a.url,
-        digest: a.sha256 ? 'sha256:' + a.sha256 : '',
-      }));
-      log.info('更新检查走镜像清单：' + url);
-      return { tag_name: 'v' + String(j.version).replace(/^v/, ''), body: j.notes || '', assets };
-    } catch (e) {
-      log.warn('镜像清单不可用：' + url + ' → ' + (e && e.message));
-    }
+/** 只允许从配置的皮肤站域名下载，避免 manifest 被改成任意地址。 */
+function isAllowedUpdateUrl(value) {
+  try {
+    const url = new URL(String(value || ''));
+    const base = new URL(UPDATE_BASE);
+    return url.host === base.host
+      && (url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '::1'].includes(url.hostname)));
+  } catch {
+    return false;
   }
-  return null;
 }
 
-async function latestRelease() {
+function resolveAssetUrl(value) {
+  let url;
   try {
-    const res = await fetch(`${API}/releases/latest`, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'SWUSTMCL-Updater' },
+    url = new URL(String(value || ''), UPDATE_BASE + '/');
+  } catch {
+    throw new Error('更新包地址格式不正确');
+  }
+  if (!isAllowedUpdateUrl(url.toString())) throw new Error('更新包地址不在允许的皮肤站范围内');
+  return url.toString();
+}
+
+function verifyPayload(payload, signature) {
+  if (!PUBLIC_KEY) throw new Error('启动器更新公钥未配置');
+  let key;
+  try {
+    key = crypto.createPublicKey(PUBLIC_KEY);
+  } catch {
+    throw new Error('启动器更新公钥格式不正确');
+  }
+  let sig;
+  try {
+    sig = Buffer.from(String(signature || ''), 'base64');
+  } catch {
+    return false;
+  }
+  try {
+    return crypto.verify(null, Buffer.from(String(payload), 'utf8'), key, sig);
+  } catch {
+    return false;
+  }
+}
+
+async function fetchManifest(channel) {
+  const url = `${UPDATE_BASE}/api/plugins/launcher-update/manifest?channel=${encodeURIComponent(channel)}&current=${encodeURIComponent(currentVersion())}`;
+  let response;
+  try {
+    response = await fetch(url, {
+      headers: { Accept: 'application/json', 'User-Agent': 'SWUSTMCL-Updater' },
       signal: AbortSignal.timeout(TIMEOUT),
     });
-    if (res.status === 404) return null; // 还没有任何 Release
-    if (!res.ok) throw new Error(`GitHub ${res.status}`);
-    return res.json();
   } catch (e) {
-    log.warn('GitHub API 不可用（' + (e && e.message) + '），尝试镜像清单');
-    const mirror = await latestFromMirror();
-    if (mirror) return mirror;
-    throw new Error('无法连接更新服务器（GitHub 网络受限），可前往 Releases 手动下载');
+    throw new Error('无法连接皮肤站更新服务器：' + (e && e.message ? e.message : '网络错误'));
   }
+  if (!response.ok) {
+    if (response.status === 404) throw new Error('皮肤站还没有发布启动器版本');
+    throw new Error(`皮肤站更新接口返回 HTTP ${response.status}`);
+  }
+  let json;
+  try {
+    json = await response.json();
+  } catch {
+    throw new Error('皮肤站更新接口返回的不是有效 JSON');
+  }
+  const wrapped = json && json.ok === true && json.data ? json.data : json;
+  const payload = wrapped && typeof wrapped.payload === 'string' ? wrapped.payload : '';
+  const signature = wrapped && wrapped.signature ? String(wrapped.signature) : '';
+  if (!payload || !signature) throw new Error('皮肤站更新清单缺少签名');
+  if (!verifyPayload(payload, signature)) throw new Error('皮肤站更新清单签名校验失败');
+  let manifest;
+  try {
+    manifest = JSON.parse(payload);
+  } catch {
+    throw new Error('皮肤站更新清单内容损坏');
+  }
+  if (!manifest || manifest.schema !== 1 || !manifest.version) {
+    throw new Error('皮肤站更新清单格式不受支持');
+  }
+  log.info('更新检查走皮肤站：' + UPDATE_BASE);
+  return manifest;
 }
 
-/** 从资产里解析期望的体积与 SHA-256。GitHub 2025+ 资产自带 digest 字段 */
-function expectedOf(release, name) {
-  const asset = (release.assets || []).find((a) => a.name === name);
-  if (!asset) return null;
-  const out = { size: Number(asset.size) || 0, sha256: '' };
-  const digest = String(asset.digest || '');
-  const m = /^sha256:([0-9a-f]{64})$/i.exec(digest);
-  if (m) out.sha256 = m[1].toLowerCase();
-  if (!out.sha256 && release.body) {
-    const re = new RegExp(`sha256\\s*\\(\\s*${name}\\s*\\)\\s*[=:]\\s*([0-9a-f]{64})`, 'i');
-    const hit = re.exec(release.body);
-    if (hit) out.sha256 = hit[1].toLowerCase();
+/**
+ * 检查更新
+ * @returns {{available:boolean, version:string, notes:string, asset:object|null, manual:object[], url:string}}
+ */
+async function check(opts = {}) {
+  const channel = opts.channel === 'beta' ? 'beta' : 'stable';
+  const manifest = await fetchManifest(channel);
+  const version = String(manifest.version || '').replace(/^v/, '');
+  if (!version) throw new Error('皮肤站更新清单缺少版本号');
+  const newer = compareVersion(version, currentVersion()) > 0;
+  const list = Array.isArray(manifest.assets) ? manifest.assets : [];
+  const appAsset = list.find((a) => a && a.kind === 'app')
+    || list.find((a) => a && /^app-.*\.zip$/i.test(String(a.name || '')));
+  const manual = list
+    .filter((a) => a && (a.kind === 'setup' || a.kind === 'portable'))
+    .map((a) => ({
+      kind: a.kind,
+      name: String(a.name || ''),
+      size: Number(a.size) || 0,
+      sha256: String(a.sha256 || '').toLowerCase(),
+      url: resolveAssetUrl(a.url),
+    }));
+  let asset = null;
+  if (newer && appAsset) {
+    const sha256 = String(appAsset.sha256 || '').toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('皮肤站更新包缺少有效的 SHA-256');
+    asset = {
+      kind: 'app',
+      name: String(appAsset.name || 'app-update.zip'),
+      size: Number(appAsset.size) || 0,
+      sha256,
+      url: resolveAssetUrl(appAsset.url),
+      notes: String(manifest.notes || ''),
+    };
   }
-  return out;
+  return {
+    available: Boolean(newer && asset),
+    version,
+    current: currentVersion(),
+    notes: String(manifest.notes || ''),
+    name: `v${version}`,
+    publishedAt: manifest.publishedAt || '',
+    mandatory: Boolean(manifest.mandatory),
+    minVersion: String(manifest.minVersion || ''),
+    channel,
+    asset,
+    manual,
+    htmlUrl: `${UPDATE_BASE}/launcher.html`,
+    source: UPDATE_BASE,
+  };
 }
 
 function isZip(file) {
@@ -126,37 +215,6 @@ function explain(zipPath) {
 }
 
 /**
- * 检查更新
- * @returns {{available:boolean, version:string, notes:string, asset:object|null, url:string}}
- */
-async function check(opts = {}) {
-  const release = await latestRelease();
-  if (!release) return { available: false, version: '', notes: '', asset: null };
-  const version = String(release.tag_name || '').replace(/^v/, '');
-  const newer = compareVersion(version, currentVersion()) > 0;
-  const asset = newer
-    ? ((release.assets || []).find((a) => /^app-.*\.zip$/i.test(a.name))
-      || (release.assets || []).find((a) => /win.*\.zip$/i.test(a.name))
-      || null)
-    : null;
-  if (newer && !asset && !opts.silent) {
-    log.warn(`检测到新版本 ${version}，但 Release 里没有 Windows 压缩包`);
-  }
-  return {
-    available: Boolean(newer && asset),
-    version,
-    current: currentVersion(),
-    notes: release.body || '',
-    name: release.name || '',
-    publishedAt: release.published_at || '',
-    asset: asset
-      ? { name: asset.name, size: asset.size, url: asset.browser_download_url, ...((expectedOf(release, asset.name) || {})) }
-      : null,
-    htmlUrl: `https://github.com/${REPO}/releases`,
-  };
-}
-
-/**
  * 下载并校验更新包，解压到临时目录，然后交由换装脚本完成替换。
  * @param {object} asset check() 返回的 asset
  * @param {(p:object)=>void} [onProgress]
@@ -171,14 +229,8 @@ async function install(asset, onProgress) {
 
   // ---------- 下载 ----------
   report({ stage: 'download', message: '下载更新包', percent: 3 });
+  if (!isAllowedUpdateUrl(asset.url)) throw new Error('更新包地址不在允许的皮肤站范围内');
   let received = 0;
-  // 国内直连 github.com 的 release 资产经常只有几十 KB/s 甚至 0，卡住 12 秒就换镜像
-  const MIRRORS = [
-    'https://gh-proxy.com/',
-    'https://ghproxy.net/',
-    'https://ghfast.top/',
-  ];
-  const tried = [];
   const onBytes = (n) => {
     received += n;
     if (asset.size) {
@@ -197,6 +249,7 @@ async function install(asset, onProgress) {
     const file = fs.createWriteStream(dest);
     try {
       const res = await fetch(url, { signal: ac.signal, redirect: 'follow' });
+      if (!isAllowedUpdateUrl(res.url || url)) throw new Error('更新包被重定向到非皮肤站地址');
       if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
       const reader = res.body.getReader();
       for (;;) {
@@ -216,23 +269,13 @@ async function install(asset, onProgress) {
     }
   }
 
-  let downloaded = false;
-  for (const url of [asset.url, ...MIRRORS.map((m) => m + asset.url)]) {
-    if (downloaded) break;
-    if (tried.length) {
-      received = 0;
-      report({ stage: 'download', message: '直连较慢，切换加速镜像重试…', percent: 3 });
-    }
-    try {
-      await fetchWithWatchdog(url, zipPath);
-      downloaded = true;
-    } catch (e) {
-      tried.push(url);
-      log.warn('更新包下载失败：' + url + ' → ' + (e && e.message));
-      await fsp.unlink(zipPath).catch(() => {});
-    }
+  try {
+    await fetchWithWatchdog(asset.url, zipPath);
+  } catch (e) {
+    await fsp.unlink(zipPath).catch(() => {});
+    log.warn('皮肤站更新包下载失败：' + (e && e.message));
+    throw new Error('皮肤站更新包下载失败：' + ((e && e.message) || '网络错误'));
   }
-  if (!downloaded) throw new Error('更新包下载失败（直连与镜像均不可用），可稍后重试或前往 GitHub 手动下载');
 
   // ---------- 校验：体积 → SHA-256 → zip 结构 ----------
   report({ stage: 'verify', message: '校验更新包', percent: 92 });
@@ -277,23 +320,38 @@ async function install(asset, onProgress) {
     'setlocal enabledelayedexpansion',
     `set "APP=${appDir.replace(/\//g, '\\')}"`,
     `set "STAGED=${updateDir.replace(/\//g, '\\')}"`,
+    `set "BACKUP=%APP%\\.update-backup"`,
     `set "LAUNCH=STMCL.exe"`,
     'rem 等主进程退出',
     ':wait',
     'tasklist /FI "IMAGENAME eq %LAUNCH%" 2>NUL | find /I "%LAUNCH%" >NUL && (timeout /t 1 /nobreak >NUL & goto wait)',
-    'rem 只清理程序自带目录，userdata / .minecraft / logs 等用户数据一律不动',
+    'rem 先备份程序自带目录；userdata / .minecraft / logs 等用户数据一律不动',
+    'if exist "%BACKUP%" rd /s /q "%BACKUP%"',
+    'mkdir "%BACKUP%" 2>NUL',
+    'if exist "%APP%\\resources" move /y "%APP%\\resources" "%BACKUP%\\resources" >NUL',
+    'if exist "%APP%\\locales" move /y "%APP%\\locales" "%BACKUP%\\locales" >NUL',
+    'if exist "%APP%\\resources.pak" move /y "%APP%\\resources.pak" "%BACKUP%\\resources.pak" >NUL',
+    'if exist "%APP%\\%LAUNCH%" move /y "%APP%\\%LAUNCH%" "%BACKUP%\\%LAUNCH%" >NUL',
+    'rem 覆盖写入新版本（平铺结构）',
+    'xcopy /e /i /y "%STAGED%\\*" "%APP%\\" >NUL',
+    'if errorlevel 1 goto rollback',
+    'if not exist "%APP%\\%LAUNCH%" goto rollback',
+    'rd /s /q "%BACKUP%" 2>NUL',
+    'start "" "%APP%\\%LAUNCH%"',
+    'endlocal',
+    'exit /b 0',
+    ':rollback',
     'if exist "%APP%\\resources" rd /s /q "%APP%\\resources"',
     'if exist "%APP%\\locales" rd /s /q "%APP%\\locales"',
     'if exist "%APP%\\resources.pak" del /f /q "%APP%\\resources.pak"',
-    'rem 覆盖写入新版本（平铺结构）',
-    'xcopy /e /i /y "%STAGED%\\*" "%APP%\\" >NUL',
-    'if not exist "%APP%\\%LAUNCH%" (',
-    '  echo 更新写入失败，旧版本文件仍保留在 %APP%',
-    '  pause',
-    '  exit /b 1',
-    ')',
-    'start "" "%APP%\\%LAUNCH%"',
-    'endlocal',
+    'if exist "%APP%\\%LAUNCH%" del /f /q "%APP%\\%LAUNCH%"',
+    'if exist "%BACKUP%\\resources" move /y "%BACKUP%\\resources" "%APP%\\resources" >NUL',
+    'if exist "%BACKUP%\\locales" move /y "%BACKUP%\\locales" "%APP%\\locales" >NUL',
+    'if exist "%BACKUP%\\resources.pak" move /y "%BACKUP%\\resources.pak" "%APP%\\resources.pak" >NUL',
+    'if exist "%BACKUP%\\%LAUNCH%" move /y "%BACKUP%\\%LAUNCH%" "%APP%\\%LAUNCH%" >NUL',
+    'echo 更新写入失败，已恢复旧版本。',
+    'pause',
+    'exit /b 1',
   ].join('\r\n');
   await fsp.writeFile(batPath, bat, 'utf8');
 
@@ -324,4 +382,4 @@ async function showChangelogIfUpdated(mainWindow, checkResult) {
   }
 }
 
-module.exports = { check, install, compareVersion, expectedOf, sha256File: net.sha256File, isZip, explain, REPO };
+module.exports = { check, install, compareVersion, sha256File: net.sha256File, isZip, explain, isAllowedUpdateUrl, UPDATE_BASE };

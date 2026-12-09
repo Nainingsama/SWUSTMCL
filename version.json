@@ -1,24 +1,5 @@
 {
-  "version": "1.2.16",
-  "notes": "1.2.16：在 1.2.15 浏览器登录基础上，新增隐藏版本筛选模式，并修复账户页头像刷新失败显示 Steve。",
-  "assets": [
-    {
-      "name": "app-1.2.16.zip",
-      "size": 209293169,
-      "sha256": "29f017b1bf5241598a612df0f50f207bec21582becf8efc783751a2764f10378",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.16/app-1.2.16.zip"
-    },
-    {
-      "name": "STMCL-1.2.16-win-x64.zip",
-      "size": 124828118,
-      "sha256": "357b61be81533f55e67df63b4c1e3a6d74fff4b44899984e977386b701ac30e9",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.16/STMCL-1.2.16-win-x64.zip"
-    },
-    {
-      "name": "STMCL-1.2.16-Setup-x64.exe",
-      "size": 94403968,
-      "sha256": "35f99989077ec6230309f15a8eddde0fce70758fde3f4d3b7c56b3a76d95b600",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.16/STMCL-1.2.16-Setup-x64.exe"
-    }
-  ]
+  "version": "1.2.17",
+  "notes": "1.2.17：启动器更新已迁移到皮肤站，使用 Ed25519 签名清单和站内更新包；1.2.16 及更早版本请从皮肤站手动安装一次。",
+  "assets": []
 }

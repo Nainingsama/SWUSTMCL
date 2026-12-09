@@ -63,18 +63,19 @@
       const msg = String(e.message || e).replace(/^Error: /, '');
       if (updateJob.card) updateJob.card.remove();
       const assetUrl = r.asset && r.asset.url;
-      const mirrored = assetUrl ? 'https://gh-proxy.com/' + assetUrl : (r.htmlUrl || '');
+      const manual = Array.isArray(r.manual) ? r.manual : [];
+      const fallback = (manual.find((item) => item.kind === 'setup') || manual[0] || {}).url || assetUrl || r.htmlUrl;
       window.Modal.confirm({
         title: '更新包下载失败',
         message: msg,
-        detail: '可以手动下载安装包（已套用 GitHub 加速前缀），下载完直接安装/覆盖即可。',
+        detail: '可以前往皮肤站手动下载安装包，下载完直接安装/覆盖即可。',
         okText: '打开下载页',
       }).then(async (ok) => {
         if (!ok) return;
-        for (const u of [mirrored, assetUrl, r.htmlUrl].filter(Boolean)) {
+        for (const u of [...manual.map((item) => item.url), assetUrl, r.htmlUrl, fallback].filter(Boolean)) {
           try { await window.smcl.openUrl(u); return; } catch {}
         }
-        window.Toast.error('无法打开浏览器，请手动访问 ' + (r.htmlUrl || assetUrl || 'GitHub Releases'));
+        window.Toast.error('无法打开浏览器，请手动访问 ' + (fallback || r.htmlUrl || '皮肤站'));
       });
     }
   }
@@ -281,7 +282,12 @@
               r.asset ? h('span.faint', null, `${(r.asset.size / 1048576).toFixed(1)} MB · SHA-256 校验`) : null,
             ),
             h('div.changelog.mt-12', null, r.notes || '（无更新日志）'),
-            r.asset ? null : h('div.muted.mt-12', null, 'Release 里没有找到 Windows 更新包，请前往 GitHub 手动下载。'),
+            Array.isArray(r.manual) && r.manual.length
+              ? h('div.row.mt-12', null, r.manual.map((item) => h('button.btn.btn-ghost.btn-sm.pressable', {
+                  onclick: () => window.smcl.openUrl(item.url).catch(() => {}),
+                }, item.kind === 'setup' ? '下载安装包' : '下载便携包')))
+              : null,
+            r.asset ? null : h('div.muted.mt-12', null, '皮肤站还没有提供可自动安装的更新包，请前往皮肤站手动下载。'),
           );
         },
         footer: [
@@ -302,25 +308,26 @@
                   } catch (e) {
                     const msg = String(e.message || e).replace(/^Error: /, '');
                     modalRef.close(false);
-                    // 下载失败：给出可直接点开的镜像下载地址（老版本客户端无法自更新时的兜底）
+                    // 下载失败：给出皮肤站的手动下载兜底
                     const assetUrl = r.asset && r.asset.url;
-                    const mirrored = assetUrl ? 'https://gh-proxy.com/' + assetUrl : (r.htmlUrl || '');
+                    const manual = Array.isArray(r.manual) ? r.manual : [];
+                    const fallback = (manual.find((item) => item.kind === 'setup') || manual[0] || {}).url || assetUrl || r.htmlUrl;
                     window.Modal.confirm({
                       title: '更新包下载失败',
                       message: msg,
-                      detail: '可以手动下载安装包（已套用 GitHub 加速前缀），下载完直接安装/覆盖即可。',
+                      detail: '可以前往皮肤站手动下载安装包，下载完直接安装/覆盖即可。',
                       okText: '打开下载页',
                     }).then(async (ok) => {
                       if (!ok) return;
-                      for (const u of [mirrored, assetUrl, r.htmlUrl].filter(Boolean)) {
+                      for (const u of [...manual.map((item) => item.url), assetUrl, r.htmlUrl, fallback].filter(Boolean)) {
                         try { await window.smcl.openUrl(u); return; } catch {}
                       }
-                      window.Toast.error('无法打开浏览器，请手动访问 ' + (r.htmlUrl || assetUrl || 'GitHub Releases'));
+                      window.Toast.error('无法打开浏览器，请手动访问 ' + (fallback || r.htmlUrl || '皮肤站'));
                     });
                   }
                 },
               }, '下载并安装')
-            : h('button.btn.btn-primary.pressable', { onclick: () => window.smcl.openUrl(r.htmlUrl || 'https://github.com/swustmcl/SWUSTMCL/releases').catch(() => {}) }, '前往下载'),
+            : h('button.btn.btn-primary.pressable', { onclick: () => window.smcl.openUrl(r.htmlUrl || 'https://www.swustmc.com/').catch(() => {}) }, '前往下载'),
         ],
       });
     },

@@ -2415,7 +2415,7 @@ ipcMain.handle('update:check', async (_e, opts = {}) => {
 let updateInstallPromise = null;
 ipcMain.handle('update:install', async (_e, payload) => {
   const asset = payload && payload.asset;
-  if (!asset || !core.safe.isHttpUrl(asset.url, ['github.com', 'objects.githubusercontent.com'])) {
+  if (!asset || !core.updater.isAllowedUpdateUrl(asset.url)) {
     throw new Error('更新地址无效');
   }
   // 重复点击复用同一个下载任务，不再报「已有更新任务在进行」
