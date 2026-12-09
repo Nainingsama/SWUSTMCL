@@ -453,7 +453,7 @@ async function resolveCurseforgeFile(projectId, fileId) {
     const n = String(id);
     const prefix = n.slice(0, Math.max(1, n.length - 3));
     const suffix = n.slice(-3);
-    const fallback = `https://mediafilez.forgecdn.net/files/${prefix}/${suffix}/${encodeURIComponent(file.fileName)}`;
+    const fallback = `https://edge.forgecdn.net/files/${prefix}/${suffix}/${encodeURIComponent(file.fileName)}`;
     if (!urls.includes(fallback)) urls.push(fallback);
   }
   const hashes = {};

@@ -4,20 +4,20 @@
   "assets": [
     {
       "name": "app-1.2.26.zip",
-      "size": 209346633,
-      "sha256": "134440bd86c9b5dc57e80b7150e5c6286b96ee3b52ea275cc326416059f66168",
+      "size": 209346631,
+      "sha256": "f2de73528688afe36853648252b85070b04bd1bb6487d4afa86119a2c3416e29",
       "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.26/app-1.2.26.zip"
     },
     {
       "name": "STMCL-1.2.26-win-x64.zip",
-      "size": 124881633,
-      "sha256": "85e34b7b9904d4bae3e5954ddbae110f4f6b4a38201b3880d9de4c9524758399",
+      "size": 124881630,
+      "sha256": "f68ea736f167487c7b8787aeb92689d4f2ee64400cf932900fee2bdc860216fa",
       "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.26/STMCL-1.2.26-win-x64.zip"
     },
     {
       "name": "STMCL-1.2.26-Setup-x64.exe",
-      "size": 94418182,
-      "sha256": "83b7e50b82c202163b0c427dd3f01b2f88c147234307ab5973c04eb04ea1bebc",
+      "size": 94418255,
+      "sha256": "119ca0f0fb2a089f1b4f1b00783c77f1f6bc392537a522b9f2072ecf0c1ebd7b",
       "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.26/STMCL-1.2.26-Setup-x64.exe"
     }
   ]
