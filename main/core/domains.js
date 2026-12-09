@@ -168,6 +168,12 @@ function normalizeManifest(raw, base) {
   const servers = (Array.isArray(raw.servers) ? raw.servers : []).map((s) => normalizeServer(s, base)).filter(Boolean);
   const resources = (Array.isArray(raw.resources) ? raw.resources : []).map((r) => normalizeResource(r, base)).filter(Boolean);
   const packs = (Array.isArray(raw.packs) ? raw.packs : []).map((p) => normalizePack(p, base)).filter(Boolean);
+  // 兼容站点把整合包放在顶层 packs、用 serverId 关联服务器（而不是内嵌 servers[].pack）的写法
+  for (const server of servers) {
+    if (server.pack) continue;
+    const bound = packs.find((p) => p.serverId && p.serverId === server.id);
+    if (bound) server.pack = bound;
+  }
   const auth = raw.auth && typeof raw.auth === 'object' ? raw.auth : {};
   return {
     version: 1,

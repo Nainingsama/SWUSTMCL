@@ -29,6 +29,8 @@
       refresh: '<path d="M15.6 8.2A5.6 5.6 0 1 0 16 12.4"/><path d="M15.6 3.6v4.6h-4.6"/>',
       shot: '<path d="M3.6 5.6h12.8v9H3.6z"/><circle cx="7.2" cy="8.7" r="1.3"/><path d="M3.6 12.6l4-2.9 5 3.9 3-2.4"/>',
       card: '<path d="M3.5 4.5h13v11h-13zM3.5 8h13"/>',
+      eye: '<path d="M2.5 10s2.8-4.7 7.5-4.7S17.5 10 17.5 10s-2.8 4.7-7.5 4.7S2.5 10 2.5 10z"/><circle cx="10" cy="10" r="2.2"/>',
+      eyeOff: '<path d="M3.2 3.2l13.6 13.6"/><path d="M8.3 5.7A8.9 8.9 0 0 1 10 5.3c4.7 0 7.5 4.7 7.5 4.7a15 15 0 0 1-2.7 3.1M12.2 14.2a8.4 8.4 0 0 1-2.2.3C5.3 14.5 2.5 10 2.5 10a15 15 0 0 1 3.5-3.7"/>',
     };
     const el = h('span.icon-svg', { style: { display: 'inline-flex', width: size + 'px', height: size + 'px', flex: 'none', alignItems: 'center' } });
     el.innerHTML = '<svg viewBox="0 0 20 20" width="' + size + '" height="' + size + '" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + (P[name] || '') + '</svg>';
@@ -40,13 +42,123 @@
     NeoForge: 'badge-orange', OptiFine: 'badge-green', 原版: 'badge-blue',
   };
 
+  const GROUPS = [
+    ['primary', '当前文件夹'],
+    ['official', '官方启动器'],
+    ['PCL', 'PCL'],
+    ['HMCL', 'HMCL'],
+    ['BakaXL', 'BakaXL'],
+    ['Axolotl', '美西螈启动器'],
+    ['custom', '自定义文件夹'],
+  ];
+  const TYPE_META = {
+    modpack: { label: '整合包', desc: '含模组或由整合包导入', icon: 'box', order: 0 },
+    vanilla: { label: '纯原版', desc: '无加载器、无模组', icon: 'cubes', order: 1 },
+    loader: { label: '仅加载器', desc: '装了加载器但还没有模组', icon: 'list', order: 2 },
+  };
+
   let viewMode = localStorage.getItem('swustmcl.versionsView') || 'grid';
   let sortMode = localStorage.getItem('swustmcl.versionsSort') || 'name';
+  let groupMode = localStorage.getItem('swustmcl.versionsGroup') || 'folder';
+  let showHidden = localStorage.getItem('swustmcl.showHidden') === '1';
   let selectedId = window.Store.get('selectedInstance') || '';
   let selectedDir = window.Store.get('selectedInstanceDir') || ''; // 同名实例跨目录时用目录区分
   const isSelected = (x) => x.id === selectedId && (!selectedDir || x.dir === selectedDir);
   const isBaseVersion = (v) => v.isBase || v.inheritsCount > 0;
   let query = '';
+
+  /** 隐藏实例的持久化键：目录 + 实例名（Windows 路径不含 |，可安全拼接） */
+  const instKey = (v) => v.dir + '|' + v.id;
+  let hiddenCache = null;
+  function hiddenSet() {
+    if (hiddenCache) return hiddenCache;
+    try {
+      const arr = JSON.parse(localStorage.getItem('swustmcl.hiddenInstances') || '[]');
+      hiddenCache = new Set(Array.isArray(arr) ? arr : []);
+    } catch { hiddenCache = new Set(); }
+    return hiddenCache;
+  }
+  function saveHiddenSet(set) {
+    hiddenCache = set;
+    try { localStorage.setItem('swustmcl.hiddenInstances', JSON.stringify([...set])); } catch {}
+  }
+  const isHiddenInst = (v) => hiddenSet().has(instKey(v));
+
+  function toggleHidden(v) {
+    const set = new Set(hiddenSet());
+    const key = instKey(v);
+    const on = !set.has(key);
+    if (on) set.add(key); else set.delete(key);
+    saveHiddenSet(set);
+    if (on && !showHidden && selectedId === v.id && (!selectedDir || selectedDir === v.dir)) {
+      selectedId = ''; selectedDir = '';
+      window.Store.set({ selectedInstance: '', selectedInstanceDir: '' });
+    }
+    window.Toast.success(on
+      ? `已隐藏「${v.displayName || v.id}」` + (showHidden ? '' : '，可在左侧「已隐藏版本」中恢复')
+      : `已取消隐藏「${v.displayName || v.id}」`);
+    drawAll();
+  }
+
+  /** 纯原版 / 整合包 / 仅加载器 */
+  function typeOf(v) {
+    if (v.mods > 0 || v.mergedFrom) return 'modpack';
+    if (v.loader && v.loader !== '原版') return 'loader';
+    return 'vanilla';
+  }
+
+  /** 按当前分组方式生成分组；文件夹模式沿用启动器来源分组 */
+  function buildGroups(items) {
+    if (groupMode === 'version') {
+      const map = new Map();
+      for (const v of items) {
+        const ver = v.mcVersion || '';
+        const key = ver || '__unknown__';
+        if (!map.has(key)) map.set(key, { key: '#ver:' + key, mode: 'version', label: ver || '未知版本', desc: '', items: [] });
+        map.get(key).items.push(v);
+      }
+      for (const g of map.values()) {
+        const loaders = [...new Set(g.items.map((x) => x.loader).filter(Boolean))];
+        g.desc = loaders.slice(0, 3).join(' · ') + (loaders.length > 3 ? ' …' : '');
+      }
+      return [...map.values()].sort((a, b) => {
+        const au = a.label === '未知版本'; const bu = b.label === '未知版本';
+        if (au || bu) return au && bu ? 0 : (au ? 1 : -1);
+        return String(b.label).localeCompare(String(a.label), 'zh-CN', { numeric: true });
+      });
+    }
+    if (groupMode === 'type') {
+      const map = new Map();
+      for (const v of items) {
+        const t = typeOf(v);
+        if (!map.has(t)) map.set(t, { key: '#type:' + t, mode: 'type', type: t, label: TYPE_META[t].label, desc: TYPE_META[t].desc, items: [] });
+        map.get(t).items.push(v);
+      }
+      return [...map.values()].sort((a, b) => TYPE_META[a.type].order - TYPE_META[b.type].order);
+    }
+    // 文件夹模式：按启动器来源分大目录
+    const kindLabel = (k) => (GROUPS.find((g) => g[0] === k) || [k, k || '其他'])[1];
+    const customNames = (window.Store.get('settings') || {}).dirNames || {};
+    const byKind = new Map();
+    for (const v of items) {
+      const k = v.kind || 'custom';
+      if (!byKind.has(k)) byKind.set(k, []);
+      byKind.get(k).push(v);
+    }
+    const order = GROUPS.map((g) => g[0]);
+    const kinds = [...byKind.keys()].sort((a, b) => {
+      const ia = order.indexOf(a); const ib = order.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+    return kinds.map((k) => {
+      const list = byKind.get(k);
+      const dir = list[0].dir || '';
+      return {
+        key: '#dir:' + dir, mode: 'folder', dir, kind: k,
+        label: customNames[dir] || kindLabel(k), desc: dir, items: list,
+      };
+    });
+  }
 
   function render(root) {
     rootEl = root;
@@ -75,6 +187,12 @@
     return h('span.badge', { title: '实例占用空间', dataset: { sizeFor: v.dir + '|' + v.id } }, cached != null ? '占用 ' + fmtSize(cached) : '占用 …');
   }
 
+  /** 右侧列表使用的可见实例（与左侧一致：滤掉底座 / 已隐藏版本） */
+  function visibleInstalled() {
+    const showBases = localStorage.getItem('swustmcl.showBases') === '1';
+    return installedSorted().filter((v) => (showBases || !isBaseVersion(v)) && (showHidden || !isHiddenInst(v)));
+  }
+
   function openFolderOf(v) {
     return window.smcl.openPath(instPathOf(v)).catch((e) => window.Toast.error(e.message));
   }
@@ -83,14 +201,28 @@
     const side = rootEl && rootEl.querySelector('#verSide');
     const mainEl = rootEl && rootEl.querySelector('#verMain');
     if (!side || !mainEl) return;
-    let all = installedSorted();
     // 默认隐藏底座版本（被其它实例继承/合并引用，或纯原版骨架），可点工具栏「底座」显示
     const showBases = localStorage.getItem('swustmcl.showBases') === '1';
+    // 清理已删除 / 改名实例留下的隐藏记录（实例列表尚未加载时不要动，避免误清空）
+    const installedNow = window.Store.get('installed') || [];
+    let hidden = hiddenSet();
+    if (installedNow.length) {
+      const validKeys = new Set(installedNow.map(instKey));
+      const pruned = [...hidden].filter((k) => validKeys.has(k));
+      if (pruned.length !== hidden.size) {
+        hidden = new Set(pruned);
+        saveHiddenSet(hidden);
+      }
+    }
+    let all = installedSorted();
     let hiddenBases = 0;
     if (!showBases) {
       hiddenBases = all.filter(isBaseVersion).length;
       all = all.filter((v) => !isBaseVersion(v));
     }
+    // 用户手动隐藏的不常用版本；「已隐藏版本」按钮可临时显示并取消隐藏
+    const hiddenCount = all.filter((v) => hidden.has(instKey(v))).length;
+    if (!showHidden) all = all.filter((v) => !hidden.has(instKey(v)));
     if (selectedId && !all.some((v) => isSelected(v))) { selectedId = ''; selectedDir = ''; }
 
     // ---------- 左：实例列表 ----------
@@ -101,33 +233,36 @@
         onclick: () => selectInstanceById(''),
       }, svgIcon('cubes', 17), h('span.ellipsis.grow', null, '全部实例'), h('span.badge', null, String(all.length))),
     );
-    // 按启动器（游戏目录来源）分大目录，可折叠 / 改名 / 打开目录
-    const GROUPS = [
-      ['primary', '当前文件夹'],
-      ['official', '官方启动器'],
-      ['PCL', 'PCL'],
-      ['HMCL', 'HMCL'],
-      ['BakaXL', 'BakaXL'],
-      ['Axolotl', '美西螈启动器'],
-      ['custom', '自定义文件夹'],
-    ];
-    const kindLabel = (k) => (GROUPS.find((g) => g[0] === k) || [k, k || '其他'])[1];
-    const customNames = (window.Store.get('settings') || {}).dirNames || {};
+    // 分组方式：文件夹 / 游戏版本 / 类型（纯原版、整合包）
+    const modeBtn = (mode, label, title) => h('button.ver-side-mode' + (groupMode === mode ? '.active' : ''), {
+      title,
+      onclick: () => {
+        groupMode = mode;
+        localStorage.setItem('swustmcl.versionsGroup', mode);
+        drawAll();
+      },
+    }, label);
+    side.append(h('div.ver-side-modes', null,
+      modeBtn('folder', '文件夹', '按实例所在文件夹分组'),
+      modeBtn('version', '版本', '按 Minecraft 游戏版本分组'),
+      modeBtn('type', '原版/整合', '按纯原版 / 整合包分类'),
+    ));
+    if (hiddenCount) {
+      side.append(h('div.ver-side-row.ver-side-hidden-toggle' + (showHidden ? '.on' : ''), {
+        title: showHidden ? '点击恢复为不显示已隐藏版本' : '点击显示已隐藏版本，可在实例菜单中取消隐藏',
+        onclick: () => {
+          showHidden = !showHidden;
+          localStorage.setItem('swustmcl.showHidden', showHidden ? '1' : '0');
+          drawAll();
+        },
+      }, svgIcon(showHidden ? 'eye' : 'eyeOff', 15),
+        h('span.ellipsis.grow', null, showHidden ? '已隐藏版本（显示中）' : '已隐藏版本'),
+        h('span.badge', null, String(hiddenCount))));
+    }
     let collapsedDirs = [];
     try { collapsedDirs = JSON.parse(localStorage.getItem('swustmcl.collapsedDirs') || '[]') || []; } catch {}
     const isCollapsed = (dir) => collapsedDirs.some((d) => d.toLowerCase() === String(dir).toLowerCase());
-
-    const byKind = new Map();
-    for (const v of all) {
-      const k = v.kind || 'custom';
-      if (!byKind.has(k)) byKind.set(k, []);
-      byKind.get(k).push(v);
-    }
-    const order = GROUPS.map((g) => g[0]);
-    const kinds = [...byKind.keys()].sort((a, b) => {
-      const ia = order.indexOf(a); const ib = order.indexOf(b);
-      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-    });
+    const groups = buildGroups(all);
 
     function openDirMenu(dir, name, anchor) {
       const panel = h('div.menu-panel.float-panel');
@@ -187,41 +322,45 @@
       setTimeout(() => input && input.focus(), 40);
     }
 
-    for (const k of kinds) {
-      const items = byKind.get(k);
-      const dirOf = items[0].dir || '';
-      const label = customNames[dirOf] || kindLabel(k);
-      const collapsed = isCollapsed(dirOf);
+    for (const g of groups) {
+      const items = g.items;
+      const collapseKey = g.mode === 'folder' ? g.dir : g.key;
+      const collapsed = isCollapsed(collapseKey);
       const head = h('div.ver-side-group-head' + (collapsed ? '.collapsed' : ''), {
-        title: (collapsed ? '展开' : '收起') + '：' + dirOf,
+        title: (collapsed ? '展开' : '收起') + '：' + (g.mode === 'folder' ? g.dir : g.label),
         onclick: (ev) => {
           if (ev.target.closest('.grp-more')) return;
           collapsedDirs = collapsed
-            ? collapsedDirs.filter((d) => d.toLowerCase() !== dirOf.toLowerCase())
-            : [...collapsedDirs, dirOf];
+            ? collapsedDirs.filter((d) => d.toLowerCase() !== collapseKey.toLowerCase())
+            : [...collapsedDirs, collapseKey];
           try { localStorage.setItem('swustmcl.collapsedDirs', JSON.stringify(collapsedDirs)); } catch {}
           drawAll();
         },
       },
         h('span.grp-caret', null, collapsed ? '›' : '⌄'),
-        h('span.grp-name', null, label),
-        h('span.grp-path.ellipsis', null, dirOf),
+        h('span.grp-name', null, g.label),
+        h('span.grp-path.ellipsis', { title: g.mode === 'folder' ? g.dir : g.desc }, g.mode === 'folder' ? g.dir : (g.mode === 'version' ? g.desc : '')),
         h('span.badge', null, String(items.length)),
-        h('button.iconbtn.grp-more', {
-          title: '更多',
-          onclick: (ev) => { ev.stopPropagation(); openDirMenu(dirOf, label, ev.currentTarget); },
-        }, '…'),
+        g.mode === 'folder'
+          ? h('button.iconbtn.grp-more', {
+            title: '更多',
+            onclick: (ev) => { ev.stopPropagation(); openDirMenu(g.dir, g.label, ev.currentTarget); },
+          }, '…')
+          : null,
       );
       side.append(head);
       if (collapsed) continue;
       for (const v of items) {
-        side.append(h('div.ver-side-row.ver-side-child' + (isSelected(v) ? '.chosen' : ''), {
-          title: v.dir + '\\versions\\' + v.id,
+        const hid = hidden.has(instKey(v));
+        side.append(h('div.ver-side-row.ver-side-child' + (isSelected(v) ? '.chosen' : '') + (hid ? '.is-hidden' : ''), {
+          title: v.dir + '\\versions\\' + v.id + (hid ? '（已隐藏）' : ''),
           dataset: { vid: v.id, vdir: v.dir || '' },
           onclick: () => selectInstanceById(v.id, v.dir),
+          oncontextmenu: (ev) => { ev.preventDefault(); openInstanceMenu(v, pointAnchor(ev)); },
         },
           h('span.loader-mini', { innerHTML: window.LoaderIcon.svg(v.loader, 16) }),
           h('span.ellipsis.grow', null, v.displayName || v.id),
+          hid ? h('span.faint', { title: '已隐藏', style: { display: 'inline-flex', flex: 'none' } }, svgIcon('eyeOff', 13)) : null,
           h('span.faint', { style: { fontSize: '11px', flex: 'none' } }, v.mcVersion || ''),
         ));
       }
@@ -265,8 +404,8 @@
     const baseCount = (window.Store.get('installed') || []).filter(isBaseVersion).length;
     const showBases = localStorage.getItem('swustmcl.showBases') === '1';
     const viewSeg = h('div.seg', null,
-      h('button.seg-item' + (viewMode === 'grid' ? '.active' : ''), { title: '网格视图', onclick: () => { viewMode = 'grid'; localStorage.setItem('swustmcl.versionsView', viewMode); drawAll(); } }, svgIcon('grid', 15)),
-      h('button.seg-item' + (viewMode === 'list' ? '.active' : ''), { title: '列表视图', onclick: () => { viewMode = 'list'; localStorage.setItem('swustmcl.versionsView', viewMode); drawAll(); } }, svgIcon('list', 15)),
+      h('button.seg-item' + (viewMode === 'grid' ? '.active' : ''), { title: '网格视图', onclick: () => { viewMode = 'grid'; localStorage.setItem('swustmcl.versionsView', viewMode); drawAll(); } }, '网格'),
+      h('button.seg-item' + (viewMode === 'list' ? '.active' : ''), { title: '列表视图', onclick: () => { viewMode = 'list'; localStorage.setItem('swustmcl.versionsView', viewMode); drawAll(); } }, '列表'),
     );
     const sortSel = h('select.select', { style: { maxWidth: '150px' }, title: '排序方式', onchange: (e) => { sortMode = e.target.value; localStorage.setItem('swustmcl.versionsSort', sortMode); drawAll(); } },
       h('option', { value: 'name', selected: sortMode === 'name' }, '实例名称'),
@@ -329,35 +468,27 @@
         all.length ? '没有匹配的实例' : '未发现任何实例 —— 试试「下载游戏」或通过快捷方式自动发现 PCL/HMCL 目录'));
       return;
     }
-    // 按实例所在文件夹分组：文件夹之间用分组标题隔开，组内沿用当前排序方式
-    const customNames = (window.Store.get('settings') || {}).dirNames || {};
-    const KIND_ORDER = ['primary', 'official', 'PCL', 'HMCL', 'BakaXL', 'Axolotl', 'custom'];
-    const dirGroups = new Map();
-    for (const v of filtered) {
-      const key = v.dir || '';
-      if (!dirGroups.has(key)) {
-        dirGroups.set(key, { dir: key, kind: v.kind || 'custom', name: v.dirName || key, items: [] });
-      }
-      dirGroups.get(key).items.push(v);
-    }
-    const orderedGroups = [...dirGroups.values()].sort((a, b) => {
-      const ia = KIND_ORDER.indexOf(a.kind); const ib = KIND_ORDER.indexOf(b.kind);
-      const ka = ia < 0 ? 99 : ia; const kb = ib < 0 ? 99 : ib;
-      if (ka !== kb) return ka - kb;
-      return String(a.name).localeCompare(String(b.name), 'zh-CN') || String(a.dir).localeCompare(String(b.dir), 'zh-CN');
-    });
-    for (const g of orderedGroups) {
-      const label = customNames[g.dir] || (g.kind === 'primary' ? '主目录' : (g.name || '自定义文件夹'));
-      content.append(h('div.ver-dir-head', { title: g.dir + '\\versions' },
-        svgIcon('folder', 14),
-        h('span.ver-dir-name', null, label),
-        h('span.badge', null, String(g.items.length)),
-        h('span.ver-dir-path.ellipsis', null, g.dir),
-        h('button.iconbtn', {
-          title: '打开该文件夹',
-          onclick: (e) => { e.stopPropagation(); window.smcl.openPath(g.dir).catch((err) => window.Toast.error(err.message)); },
-        }, svgIcon('folder', 14)),
-      ));
+    // 按当前分类方式分组（文件夹 / 游戏版本 / 类型），组内沿用当前排序方式
+    const groups = buildGroups(filtered);
+    for (const g of groups) {
+      const head = g.mode === 'folder'
+        ? h('div.ver-dir-head', { title: g.dir + '\\versions' },
+          svgIcon('folder', 14),
+          h('span.ver-dir-name', null, g.label),
+          h('span.badge', null, String(g.items.length)),
+          h('span.ver-dir-path.ellipsis', null, g.dir),
+          h('button.iconbtn', {
+            title: '打开该文件夹',
+            onclick: (e) => { e.stopPropagation(); window.smcl.openPath(g.dir).catch((err) => window.Toast.error(err.message)); },
+          }, svgIcon('folder', 14)),
+        )
+        : h('div.ver-dir-head', { title: g.desc || g.label },
+          svgIcon(g.mode === 'version' ? 'cubes' : ((TYPE_META[g.type] || {}).icon || 'box'), 14),
+          h('span.ver-dir-name', null, g.label),
+          h('span.badge', null, String(g.items.length)),
+          g.desc ? h('span.ver-dir-path.ellipsis', null, g.desc) : null,
+        );
+      content.append(head);
       if (viewMode === 'grid') {
         const grid = h('div.ver-tiles');
         for (const v of g.items) grid.append(tileOf(v));
@@ -387,7 +518,7 @@
     selRenderTimer = setTimeout(() => {
       selRenderTimer = null;
       if (selectedId !== targetId) return; // 已被更新的点击覆盖
-      renderRight(installedSorted(), rootEl && rootEl.querySelector('#verMain'));
+      renderRight(visibleInstalled(), rootEl && rootEl.querySelector('#verMain'));
     }, 40);
   }
 
@@ -402,7 +533,8 @@
     const hv = window.Store.get('homeVersionId') || '';
     const hd = window.Store.get('homeVersionDir') || '';
     const isSel = v.id === hv && (!hd || v.dir === hd);
-    return h('div.card.hoverable.ver-tile' + (isSel ? '.selected' : ''), {
+    const hid = isHiddenInst(v);
+    return h('div.card.hoverable.ver-tile' + (isSel ? '.selected' : '') + (hid ? '.is-hidden' : ''), {
       onclick: () => { window.setLaunchTarget(v.id, v.dir); drawAll(); },
       ondblclick: (e) => { if (e.target.closest('button, a, input, select')) return; launchOne(v); },
     },
@@ -412,6 +544,7 @@
       h('div.ver-tile-name.ellipsis', { title: v.id }, v.displayName || v.id),
       h('div.ver-tile-sub', null, (v.mcVersion || v.type) + (v.loader && v.loader !== '原版' ? ', ' + v.loader : '')),
       h('div.ver-tile-badges', null,
+        hid ? h('span.badge', { title: '已隐藏：可在「…」菜单中取消隐藏' }, '已隐藏') : null,
         v.isolated ? h('span.badge.badge-accent', null, '隔离') : null,
         isBaseVersion(v) ? h('span.badge', { title: '底座版本：被其它实例引用，或纯原版骨架' }, '底座') : null,
         v.mods > 0 ? h('span.badge', null, v.mods + ' 模组') : null,
@@ -425,7 +558,8 @@
     const hv = window.Store.get('homeVersionId') || '';
     const hd = window.Store.get('homeVersionDir') || '';
     const isSel = v.id === hv && (!hd || v.dir === hd);
-    return h('div.ver-row' + (isSel ? '.selected' : ''), {
+    const hid = isHiddenInst(v);
+    return h('div.ver-row' + (isSel ? '.selected' : '') + (hid ? '.is-hidden' : ''), {
       onclick: () => { window.setLaunchTarget(v.id, v.dir); drawAll(); },
       ondblclick: (e) => { if (e.target.closest('button, a, input, select')) return; launchOne(v); },
     },
@@ -436,6 +570,7 @@
         h('div.faint', null, (v.mcVersion || v.type) + (v.loader && v.loader !== '原版' ? ', ' + v.loader : '') + (v.dirName ? ' · ' + v.dirName : '')),
       ),
       h('span', { style: { display: 'flex', gap: '6px', flex: 'none', alignItems: 'center' } },
+        hid ? h('span.badge', null, '已隐藏') : null,
         v.isolated ? h('span.badge.badge-accent', null, '隔离') : null,
         isBaseVersion(v) ? h('span.badge', { title: '底座版本：被其它实例引用，或纯原版骨架' }, '底座') : null,
         v.mods > 0 ? h('span.badge', null, v.mods + ' 模组') : null,
@@ -445,17 +580,24 @@
         h('button.iconbtn', { title: '打开文件夹', onclick: (e) => { e.stopPropagation(); openFolderOf(v); } }, svgIcon('folder', 15)),
         h('button.iconbtn', { title: '模组管理', onclick: (e) => { e.stopPropagation(); openDetail(v, '模组'); } }, svgIcon('list', 15)),
         h('button.iconbtn', { title: '实例详情', onclick: (e) => { e.stopPropagation(); openDetail(v); } }, svgIcon('gear', 15)),
+        h('button.iconbtn', { title: '体检补全', onclick: (e) => { e.stopPropagation(); repairOne(v); } }, svgIcon('refresh', 15)),
         (() => {
           const d = window.DomainContext && window.DomainContext.active ? window.DomainContext.active() : null;
           if (!d || d.personal || !v.isolated || !window.PublishPack) return null;
           return h('button.iconbtn', { title: '发布到社团域', onclick: (e) => { e.stopPropagation(); window.PublishPack.open(v); } }, svgIcon('export', 15));
         })(),
+        h('button.iconbtn', { title: hid ? '取消隐藏' : '隐藏此版本', onclick: (e) => { e.stopPropagation(); toggleHidden(v); } }, svgIcon(hid ? 'eye' : 'eyeOff', 15)),
         h('button.iconbtn', { title: '删除实例', style: { color: '#ff6369' }, onclick: (e) => { e.stopPropagation(); deleteOne(v); } }, svgIcon('trash', 15)),
       ),
     );
   }
 
-  /** 网格卡「…」菜单：打开文件夹 / 模组 / 详情 / 体检 / 导出 / 删除 */
+  /** 把右键位置包装成菜单定位所需的锚点 */
+  function pointAnchor(ev) {
+    return { getBoundingClientRect: () => ({ left: ev.clientX, right: ev.clientX, top: ev.clientY, bottom: ev.clientY }) };
+  }
+
+  /** 网格卡「…」菜单：打开文件夹 / 模组 / 详情 / 体检 / 导出 / 隐藏 / 删除 */
   function openInstanceMenu(v, anchor) {
     const panel = h('div.menu-panel.float-panel');
     const close = () => { panel.remove(); document.removeEventListener('mousedown', onDoc, true); };
@@ -471,6 +613,8 @@
     if (domain && !domain.personal && v.isolated && window.PublishPack) {
       items.push(['发布到社团域', () => window.PublishPack.open(v), false, 'export']);
     }
+    const hid = isHiddenInst(v);
+    items.push([hid ? '取消隐藏' : '隐藏此版本', () => toggleHidden(v), false, hid ? 'eye' : 'eyeOff']);
     items.push(['删除实例', () => deleteOne(v), true, 'trash']);
     for (const [label, fn, danger, ic] of items) {
       panel.append(h('button.menu-item' + (danger ? '.danger' : ''), { onclick: () => { close(); fn(); } }, svgIcon(ic, 15), label));
@@ -826,15 +970,18 @@
   }
 
   function detailView(v) {
+    const hid = isHiddenInst(v);
     const el = h('div.ver-detail');
     el.append(h('div.ver-detail-head', null,
       h('div.ver-detail-title', null,
         h('span.loader-mini', { style: { width: '26px', flex: 'none' }, innerHTML: window.LoaderIcon.svg(v.loader, 26) }),
         h('span.ellipsis', { title: v.id }, v.displayName || v.id),
+        hid ? h('span.badge', null, '已隐藏') : null,
       ),
       h('span.spacer'),
       h('button.iconbtn', { title: '打开文件夹', onclick: () => openFolderOf(v) }, svgIcon('folder', 15)),
       h('button.iconbtn', { title: '导出整合包', onclick: () => window.app.goto('packs') }, svgIcon('export', 15)),
+      h('button.iconbtn', { title: hid ? '取消隐藏' : '隐藏此版本', onclick: () => toggleHidden(v) }, svgIcon(hid ? 'eye' : 'eyeOff', 15)),
       h('button.iconbtn', { title: '移入回收站', style: { color: '#ff6369' }, onclick: () => deleteOne(v) }, svgIcon('trash', 15)),
       h('button.btn.btn-sm.pressable', {
         title: '把该实例设为首页启动实例',

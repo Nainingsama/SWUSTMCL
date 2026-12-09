@@ -39,7 +39,8 @@
     );
 
     root.append(
-      h('div.row', null, tabs, h('span.spacer')),
+      h('div.row', null, tabs, h('span.spacer'),
+        h('button.btn.btn-ghost.btn-sm.pressable', { onclick: () => window.exportDiagnostics() }, '导出诊断日志')),
       h('div.row.mb-12', null, search, srcSel, h('span.spacer')),
       h('div#taskList'),
     );
@@ -104,7 +105,7 @@
         h('span.badge.badge-blue', null, t.source),
         h('div.grow.ellipsis', { style: { fontWeight: '650', fontSize: '13.5px' } }, t.name),
         running && t.cancelKey ? h('button.btn.btn-ghost.btn-xs.pressable', { onclick: async (e) => { e.stopPropagation(); try { await window.smcl.cancelTask(t.cancelKey); window.Toast.info('已取消：' + t.name); } catch (err) { window.Toast.error(String(err.message || err)); } } }, '取消') : null,
-        running ? h('span.pulse-dot') : h('span.badge.' + (t.status === 'failed' ? 'badge-red' : 'badge-green'), null, t.status === 'failed' ? '失败' : '完成'),
+        running ? h('span.pulse-dot') : h('span.badge.' + (t.status === 'failed' ? 'badge-red' : t.status === 'cancelled' ? 'badge-grey' : 'badge-green'), null, t.status === 'failed' ? '失败' : t.status === 'cancelled' ? '已取消' : '完成'),
       ),
       bar,
       h('div.progress-meta', null,

@@ -5,6 +5,7 @@
  */
 (function () {
   const { h } = window.Dom;
+  const instKey = (v) => (v && v.dir ? v.dir : '') + '|' + (v && v.id ? v.id : '');
   let rootEl = null;
   let viewMode = localStorage.getItem('swustmcl.serversView') || 'grid';
   let lastPing = {};
@@ -56,6 +57,8 @@
         host: srv.host,
         port: srv.port,
         note: srv.note || '',
+        version: srv.version || '',
+        altHosts: srv.altHosts || [],
         instanceId: '',
         builtin: false,
         domain: true,
@@ -175,6 +178,7 @@
     const meta = metaLine(srv);
     const installed = window.Store.get('installed') || [];
     const boundOk = srv.instanceId && installed.some((v) => v.id === srv.instanceId);
+    const boundLocal = srv.domain && !srv.pack && window.ServerBindings ? window.ServerBindings.remembered(srv) : null;
     const avatarEl = h('div.srv-avatar', null, (srv.name || '?').slice(0, 1));
     const card = h('div.card.srv-card', { dataset: { srvKey: srv.host + ':' + srv.port } },
       h('div.srv-head', null,
@@ -184,8 +188,15 @@
             h('span.srv-name.ellipsis', { title: srv.name }, srv.name),
             srv.builtin ? h('span.badge.badge-blue', null, '校服') : null,
             srv.pack ? h('span.badge.badge-orange', null, srv.pack.policy === 'required' ? '必装' : '可选') : null,
+            srv.domain && !srv.pack ? h('span.badge', { title: '域管理员尚未给该服务器绑定整合包' }, '未绑定整合包') : null,
           ),
-          h('div.faint', null, srv.domain ? ('来自域 · 由管理员维护' + ((srv.altHosts || []).length ? ' · 次 IP ' + srv.altHosts.length + ' 个' : '')) : srv.instanceId ? (boundOk ? '绑定实例：' + srv.instanceId : '绑定实例未安装：' + srv.instanceId) : '未绑定整合包'),
+          h('div.faint', null,
+            srv.domain
+              ? (srv.pack
+                ? '来自域 · 由管理员维护'
+                : '来自域 · 未绑定整合包' + (boundLocal ? ' · 本地实例「' + (boundLocal.displayName || boundLocal.id) + '」' : ' · 进服时选择本地实例'))
+                + ((srv.altHosts || []).length ? ' · 次 IP ' + srv.altHosts.length + ' 个' : '')
+              : srv.instanceId ? (boundOk ? '绑定实例：' + srv.instanceId : '绑定实例未安装：' + srv.instanceId) : '未绑定整合包'),
         ),
         dot,
         srv.domain ? null : h('button.iconbtn', { title: '编辑 / 删除', onclick: () => editServerFlow(srv) }, ic('dots', 16)),
@@ -211,7 +222,7 @@
       dot,
       rowAvatarEl,
       h('div.grow', { style: { minWidth: 0 } },
-        h('div.ver-row-name.ellipsis', { title: srv.name }, srv.name + (srv.builtin ? '（校服）' : '') + (srv.pack ? (srv.pack.policy === 'required' ? '（必装整合包）' : '（可选整合包）') : '')),
+        h('div.ver-row-name.ellipsis', { title: srv.name }, srv.name + (srv.builtin ? '（校服）' : '') + (srv.pack ? (srv.pack.policy === 'required' ? '（必装整合包）' : '（可选整合包）') : (srv.domain ? '（未绑定整合包）' : ''))),
         meta,
       ),
       h('span.mono.faint', { style: { flex: 'none' } }, srv.host + ':' + srv.port),
@@ -313,26 +324,58 @@
     }
     const installed = window.Store.get('installed') || [];
     let inst = installed.find((v) => v.id === srv.instanceId);
+    if (!inst && window.ServerBindings) inst = window.ServerBindings.remembered(srv);
     if (!inst) {
       if (!installed.length) { window.Toast.warn('还没有安装实例，请先到「下载游戏」安装'); return; }
+      const serverVer = String(srv.version || '');
+      const ordered = installed.slice().sort((a, b) => {
+        const am = serverVer && String(a.mcVersion || '') === serverVer ? 0 : 1;
+        const bm = serverVer && String(b.mcVersion || '') === serverVer ? 0 : 1;
+        if (am !== bm) return am - bm;
+        return String(a.displayName || a.id).localeCompare(String(b.displayName || b.id), 'zh-CN');
+      });
+      const remembered = window.ServerBindings ? window.ServerBindings.remembered(srv) : null;
+      const firstCompatible = ordered.find((v) => !serverVer || String(v.mcVersion || '') === serverVer);
+      const selectedKey = remembered ? instKey(remembered) : (firstCompatible ? instKey(firstCompatible) : instKey(ordered[0]));
       const sel = h('select.select', { style: { width: '100%' } },
-        ...installed.map((v) => h('option', { value: v.id }, v.id + (v.mcVersion ? ' · ' + v.mcVersion : ''))));
+        ...ordered.map((v) => {
+          const mismatch = Boolean(serverVer && String(v.mcVersion || '') !== serverVer);
+          return h('option', { value: instKey(v), selected: instKey(v) === selectedKey },
+            (v.displayName || v.id)
+            + (v.mcVersion ? ' · ' + v.mcVersion : '')
+            + (v.dirName ? ' · ' + v.dirName : '')
+            + (mismatch ? '（与服务器 ' + serverVer + ' 不一致）' : ''));
+        }));
+      const warning = srv.domain && !srv.pack
+        ? h('div', {
+          style: {
+            marginBottom: '10px', padding: '8px 10px', borderRadius: '8px',
+            background: 'rgba(240, 160, 32, 0.12)', color: '#f0b04a',
+            lineHeight: '1.65', fontSize: '12.5px',
+          },
+        }, `该服务器未绑定整合包，启动器无法自动准备对应客户端。${serverVer ? `服务器版本为 ${serverVer}，` : ''}请选择版本和模组都匹配的本地实例，否则可能崩溃或无法进服。`)
+        : null;
       const m = window.Modal.open({
         title: '一键进服 · ' + srv.name,
         body: (el) => el.append(
-          h('div.muted', { style: { marginBottom: '10px' } }, '选择用于加入 ' + srv.host + ':' + srv.port + ' 的实例（同时保存为该服务器默认实例）：'),
+          warning || h('div', { style: { height: '2px' } }),
+          h('div.muted', { style: { marginBottom: '10px' } },
+            srv.domain
+              ? '选择用于加入 ' + srv.host + ':' + srv.port + ' 的本地实例（会记住你的选择）：'
+              : '选择用于加入 ' + srv.host + ':' + srv.port + ' 的实例（同时保存为该服务器的默认实例）：'),
           sel,
         ),
         footer: [
           h('button.btn', { onclick: () => m.close(null) }, '取消'),
           h('button.btn.btn-primary', {
             onclick: async () => {
-              const picked = installed.find((v) => v.id === sel.value);
+              const picked = ordered.find((v) => instKey(v) === sel.value);
               m.close(null);
               if (!picked) return;
               if (!srv.domain) {
                 try { await window.smcl.serversSave({ ...srv, instanceId: picked.id }); } catch {}
               }
+              if (window.ServerBindings) window.ServerBindings.remember(srv, picked);
               launchJoin(picked, srv);
             },
           }, '启动并记住'),
@@ -340,6 +383,7 @@
       });
       return;
     }
+    if (window.ServerBindings) window.ServerBindings.remember(srv, inst);
     launchJoin(inst, srv);
   }
 

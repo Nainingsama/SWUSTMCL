@@ -49,7 +49,13 @@ html, body { background: #0b0e14; color: #e9edf5; }
     <!-- 顶部无边框状态栏（可拖拽） -->
     <header class="topbar" id="topbar">
       <div class="topbar-title">
-        <span class="topbar-star">✦</span>
+        <button class="nav-histbtn" id="navBack" title="返回上一页" aria-label="返回上一页">
+          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M7.5 2.5L4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="nav-histbtn" id="navForward" title="下一页" aria-label="下一页">
+          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M4.5 2.5L8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <span class="topbar-view-icon" id="topbarViewIcon">✦</span>
         <span id="topbarViewName">首页</span>
       </div>
       <div class="topbar-drag"></div>

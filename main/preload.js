@@ -203,6 +203,7 @@ contextBridge.exposeInMainWorld('smcl', {
   // 日志
   logRecent: () => ipcRenderer.invoke('log:recent'),
   logClear: () => ipcRenderer.send('log:clear'),
+  exportLogs: (payload) => ipcRenderer.invoke('log:export', payload || {}),
   onLog: (cb) => on('game:log', cb),
   onLogCleared: (cb) => on('game:log:cleared', cb),
 });

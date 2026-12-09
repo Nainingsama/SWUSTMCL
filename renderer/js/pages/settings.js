@@ -474,6 +474,7 @@
         row('显卡偏好', '把 javaw.exe 写入 Windows「按应用设置图形性能」；开启后每次启动启动器都会重新写入，注册表被驱动更新清掉也能恢复', gpuCell, true),
         row('新版本提醒', '后台每 5 分钟检查 Minecraft 新正式版，弹系统通知', autoCheck),
         row('启动器更新', '检查 GitHub Release 增量更新包（体积 / SHA-256 / zip 结构三重校验）', h('div.row', null, updateBtn, autoUpdate)),
+        row('诊断日志', '导出启动器最近日志、崩溃记录和最近 20 个实例日志（zip，不含账号密码）', h('button.btn.btn-sm.pressable', { onclick: () => window.exportDiagnostics() }, '导出日志')),
         row('关于', `星启 STMCL v${(window.Store.state.version || '')} · MIT License`,
           h('button.btn.btn-ghost.btn-sm', { onclick: () => window.smcl.openUrl('https://github.com/Nainingsama/SWUSTMCL').catch(() => {}) }, 'GitHub')),
       ),

@@ -89,14 +89,18 @@
   let navTimer = null;
   let navSeq = 0;
   let pendingView = null;
+  // 前进 / 后退历史（首屏固定在首页）
+  const navHistory = ['home'];
+  let navPos = 0;
 
   const app = {
     current: 'home',
 
-    async goto(view) {
+    async goto(view, opts) {
       if (!VIEW_TITLES[view]) return;
       if (view === pendingView) return;
       if (view === this.current && !pendingView) return;
+      const fromHistory = Boolean(opts && opts.fromHistory);
 
       // 取消上一次尚未完成的切换，最后一次点击优先
       navSeq++;
@@ -111,7 +115,7 @@
 
       document.querySelectorAll('.nav-item').forEach((n) =>
         n.classList.toggle('active', n.dataset.view === view));
-      document.getElementById('topbarViewName').textContent = VIEW_TITLES[view];
+      syncTopbarPage(view);
 
       const switchNow = () => {
         if (seq !== navSeq) return;
@@ -120,6 +124,16 @@
         document.querySelectorAll('.view[data-view]').forEach((v) => v.classList.toggle('active', v === next));
         window.Store.set({ view });
         this.current = view;
+        if (!fromHistory && navHistory[navPos] !== view) {
+          navHistory.splice(navPos + 1);
+          navHistory.push(view);
+          navPos = navHistory.length - 1;
+          if (navHistory.length > 60) {
+            navHistory.splice(0, navHistory.length - 60);
+            navPos = navHistory.length - 1;
+          }
+        }
+        syncNavHistory();
         const page = Pages[view];
         // 首次进入渲染，之后只刷新
         if (page && page.render && !next.dataset.rendered) {
@@ -312,6 +326,54 @@
     },
   };
 
+  /** 顶栏：当前页图标 + 名称 */
+  function syncTopbarPage(view) {
+    const nameEl = document.getElementById('topbarViewName');
+    if (nameEl) nameEl.textContent = VIEW_TITLES[view] || '';
+    const iconBox = document.getElementById('topbarViewIcon');
+    if (!iconBox) return;
+    window.Dom.clear(iconBox);
+    const svg = document.querySelector(`.nav-item[data-view="${view}"] .nav-icon svg`);
+    if (svg) iconBox.append(svg.cloneNode(true));
+    else iconBox.textContent = '✦';
+  }
+
+  function syncNavHistory() {
+    const back = document.getElementById('navBack');
+    const forward = document.getElementById('navForward');
+    if (back) back.disabled = navPos <= 0;
+    if (forward) forward.disabled = navPos >= navHistory.length - 1;
+  }
+
+  async function goBack() {
+    if (navPos <= 0) return;
+    navPos -= 1;
+    syncNavHistory();
+    await app.goto(navHistory[navPos], { fromHistory: true });
+  }
+
+  async function goForward() {
+    if (navPos >= navHistory.length - 1) return;
+    navPos += 1;
+    syncNavHistory();
+    await app.goto(navHistory[navPos], { fromHistory: true });
+  }
+
+  /** 导出诊断日志（启动器日志 + 崩溃记录 + 最近实例日志） */
+  window.exportDiagnostics = async () => {
+    if (window.AppBusy) window.AppBusy.start('export-logs');
+    try {
+      let taskHistory = '';
+      try { taskHistory = localStorage.getItem('swustmcl.taskHistory') || ''; } catch {}
+      const r = await window.smcl.exportLogs({ taskHistory });
+      if (r && r.ok) window.Toast.success('诊断日志已导出：' + r.file, 6500);
+    } catch (e) {
+      window.Toast.error(String(e.message || e).replace(/^Error: /, ''));
+    } finally {
+      if (window.AppBusy) window.AppBusy.end('export-logs');
+    }
+  };
+
   // ------------------------------------------------------------ 初始化
   async function init() {
     // 状态
@@ -382,6 +444,17 @@
       btn.addEventListener('click', () => window.app.goto(btn.dataset.view));
     });
     document.getElementById('accountCard').addEventListener('click', () => window.app.goto('account'));
+    document.getElementById('navBack').addEventListener('click', goBack);
+    document.getElementById('navForward').addEventListener('click', goForward);
+    syncTopbarPage(window.app.current);
+    syncNavHistory();
+    document.addEventListener('keydown', (e) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); goBack(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); goForward(); }
+    });
 
     // ---------- 日志抽屉 ----------
     initLogDrawer();
@@ -393,11 +466,31 @@
     });
 
     // ---------- 全局下载任务卡（类似 PCL 的悬浮进度） ----------
+    // 忙状态：导入/下载/导出期间统一显示「后台工作」光标，避免停在手型/链接选择上
+    const busyKeys = new Set();
+    window.AppBusy = {
+      start(key) {
+        busyKeys.add(String(key || 'busy'));
+        document.body.classList.add('app-busy');
+      },
+      end(key) {
+        busyKeys.delete(String(key || 'busy'));
+        if (!busyKeys.size) document.body.classList.remove('app-busy');
+      },
+      clear() {
+        busyKeys.clear();
+        document.body.classList.remove('app-busy');
+      },
+    };
+
     const TaskCard = {
       cancelKey: '',
+      key: '',
       show(name, cancelKey) {
         const c = document.getElementById('taskCard');
         this.cancelKey = cancelKey || '';
+        this.key = 'task:' + name;
+        window.AppBusy.start(this.key);
         const cb = document.getElementById('taskCancel');
         if (cb) {
           cb.hidden = !this.cancelKey;
@@ -427,13 +520,18 @@
         if (msg) msg.textContent = p.message || '';
         if (pct) pct.textContent = p.percent != null ? p.percent + '%' : '';
       },
-      finish(ok, text) {
+      finish(ok, text, name) {
+        const key = name ? 'task:' + name : this.key;
+        if (key) window.AppBusy.end(key);
+        if (!name || this.key === key) this.key = '';
         const cb = document.getElementById('taskCancel');
         if (cb) cb.hidden = true;
         const c = document.getElementById('taskCard');
         if (!c || c.hidden) return;
         c.classList.add(ok ? 'done' : 'fail');
         document.getElementById('taskName').textContent = text || (ok ? '任务完成' : '任务失败');
+        const msgEl = document.getElementById('taskMsg');
+        if (msgEl) msgEl.textContent = text || (ok ? '任务完成' : '任务失败');
         document.getElementById('taskBar').style.width = '100%';
         const cancelled = !ok && /取消/.test(String(text || ''));
         setTimeout(() => { c.hidden = true; }, cancelled ? 700 : ok ? 2600 : 4200);
@@ -452,9 +550,23 @@
       } catch {}
     };
     const Tasks = {
+      /** 新一次尝试开始：强制换新 start，避免沿用上一次（甚至半小时前）的任务计时 */
+      begin(name, source) {
+        const map = window.Store.get('taskMap') || {};
+        map[name] = { name, source: source || '本地', status: 'running', start: Date.now() };
+        window.Store.set({ taskMap: { ...map } });
+      },
       update(name, source, p) {
         const map = window.Store.get('taskMap') || {};
-        const t = map[name] || { name, source: source || '本地', status: 'running', start: Date.now() };
+        const prev = map[name];
+        // 已结束任务的迟到进度（安装器日志、队列残余）直接忽略，避免卡片重新弹出/取消键复活
+        if (prev && prev.status !== 'running' && prev.end && Date.now() - prev.end < 5000) return false;
+        // 失败/取消后重试：换一条新任务（新的 start），否则历史记录会被旧记录覆盖
+        const t = prev && prev.status === 'running'
+          ? prev
+          : (prev && (prev.status === 'failed' || prev.status === 'cancelled')
+            ? { name, source: source || prev.source || '本地', status: 'running', start: Date.now() }
+            : (prev || { name, source: source || '本地', status: 'running', start: Date.now() }));
         if (p.cancelKey) t.cancelKey = p.cancelKey;
         t.percent = p.percent != null ? p.percent : t.percent;
         t.message = p.message || t.message;
@@ -463,15 +575,22 @@
         }
         map[name] = t;
         window.Store.set({ taskMap: { ...map } });
+        return true;
       },
-      fail(name, msg) {
+      fail(name, msg, source) {
         const map = window.Store.get('taskMap') || {};
-        const t = map[name];
-        if (!t) return;
-        t.status = 'failed';
+        const prev = map[name];
+        // 同一次失败事件重复到达时不重复记历史
+        if (prev && (prev.status === 'failed' || prev.status === 'cancelled') && prev.end && Date.now() - prev.end < 3000) return;
+        // 首次进度事件就是失败时 map 里还没有任务；重试失败时也不能复用旧记录，必须补建/新建
+        const t = prev && prev.status === 'running'
+          ? prev
+          : { name, source: source || (prev && prev.source) || '本地', status: 'running', start: Date.now(), percent: 0 };
+        t.status = msg === '已取消' ? 'cancelled' : 'failed';
         t.message = msg || t.message;
         t.end = Date.now();
         pushTaskHistory(t);
+        map[name] = t;
         window.Store.set({ taskMap: { ...map } });
       },
     };
@@ -481,14 +600,14 @@
       const source = typeof srcFn === 'function' ? srcFn(p) : (srcFn || '本地');
       if (p.stage === 'failed' || p.stage === 'cancelled') {
         const cancelled = p.stage === 'cancelled';
-        Tasks.fail(name, cancelled ? '已取消' : (p.message || '失败'));
-        TaskCard.finish(false, cancelled ? '已取消' : '导入失败');
+        Tasks.fail(name, cancelled ? '已取消' : (p.message || '失败'), source);
+        TaskCard.finish(false, cancelled ? '已取消' : '导入失败', name);
         return;
       }
-      Tasks.update(name, source, p);
+      if (!Tasks.update(name, source, p)) return; // 已结束任务的迟到进度
       TaskCard.show(name);
       TaskCard.update(p);
-      if (p.stage === 'done' || (p.percent != null && p.percent >= 100)) TaskCard.finish(true, name + ' 完成');
+      if (p.stage === 'done' || (p.percent != null && p.percent >= 100)) TaskCard.finish(true, name + ' 完成', name);
     };
 
     // ---------- 事件：安装进度 ----------
@@ -552,7 +671,8 @@
     window.smcl.onGameExit(({ pid, code }) => {
       dropRunning(pid);
       syncTopbarStatus();
-      window.Toast.info(`游戏已退出（代码 ${code ?? '-'}）`);
+      if (code) window.Toast.warn(`游戏已退出（代码 ${code}）—— 可在「版本管理 → 实例 → 日志」查看原因`, 6000);
+      else window.Toast.info(`游戏已退出（代码 ${code ?? '-'}）`);
     });
     // 关闭启动器询问（主题化弹窗）
     let closePromptOpen = false;

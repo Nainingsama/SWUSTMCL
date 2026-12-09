@@ -3,6 +3,31 @@
  * 下载游戏：官方版本清单（正式/快照/旧版筛选）+ 逐行进度 + 修复按钮
  * + 加载器在线安装（Fabric/Quilt/Forge/NeoForge，底座缺失自动补装）。
  */
+
+// 愚人节版本（Mojang 清单里 type 仍是 snapshot；分类与 PCL 保持一致）
+const MC_FOOLS = new Set([
+  '26w14a', '25w14craftmine', '24w14potato', '23w13a_or_b', '22w13oneblockatatime',
+  '20w14infinite', '3D Shareware v1.34', '1.RV-Pre1', '15w14a',
+]);
+const MC_FOOL_NAMES = { '20w14infinite': '20w14∞' };
+// 愚人节版本简介（文案参考 PCL）
+const MC_FOOL_DESCS = {
+  '26w14a': '2026 | 为什么需要物品栏？让方块们跟着你走吧！',
+  '25w14craftmine': '2025 | 你可以合成任何东西——包括合成你的世界！',
+  '24w14potato': '2024 | 毒马铃薯一直被大家忽视和低估，于是我们超级加强了它！',
+  '23w13a_or_b': '2023 | 研究表明：玩家喜欢作出选择——越多越好！',
+  '22w13oneblockatatime': '2022 | 一次一个方块更新！迎接全新的挖掘、合成与骑乘玩法吧！',
+  '20w14infinite': '2020 | 我们加入了 20 亿个全新的维度，让无限的想象变成了现实！',
+  '3D Shareware v1.34': '2019 | 我们从地下室的废墟里找到了这个开发于 1994 年的杰作！',
+  '1.RV-Pre1': '2016 | 是时候将现代科技带入 Minecraft 了！',
+  '15w14a': '2015 | 作为一款全年龄向的游戏，我们需要和平，需要爱与拥抱。',
+};
+const mcIsFool = (v) => Boolean(v && (MC_FOOLS.has(v.id) || /potato|craftmine|oneblockatatime|_or_b$/i.test(v.id)));
+const mcVersionName = (v) => (MC_FOOL_NAMES[v.id] || v.id);
+const mcFoolDesc = (v) => (MC_FOOL_DESCS[v.id] || '');
+const mcTypeLabel = (v) => (mcIsFool(v) ? '愚人节' : ({ release: '正式', snapshot: '快照', old_beta: 'Beta', old_alpha: 'Alpha' }[v.type] || v.type));
+const mcBadgeClass = (v) => (mcIsFool(v) ? 'badge-purple' : (v.type === 'release' ? 'badge-green' : v.type === 'snapshot' ? 'badge-orange' : 'badge'));
+
 (function () {
   const { h } = window.Dom;
   let rootEl = null;
@@ -11,13 +36,6 @@
   let query = '';
   let shown = 0; // 分批渲染数量
   const PAGE = 300;
-  // 官方愚人节快照（Mojang 清单里 type 也是 snapshot，需要单独识别）
-  const FOOLS = new Set([
-    '13w12~', '15w14a', '1.RV-Pre1', '16w14a', '3D Shareware v1.34', '17w13a', '18w11a',
-    '19w13a', '20w14infinite', '21w13a', '22w13oneblockatatime', '23w13a_or_b',
-    '24w14potato', '25w14craftmine',
-  ]);
-  const isFool = (v) => FOOLS.has(v.id) || /potato|craftmine|oneblockatatime|_or_b$/i.test(v.id);
   let manifestLoading = false;
 
   const installState = {}; // id -> {bar, meta}
@@ -86,7 +104,8 @@
     window.Dom.clear(list);
     let rows = manifestData.versions || [];
     if (type === 'old') rows = rows.filter((v) => v.type === 'old_beta' || v.type === 'old_alpha');
-    else if (type === 'fools') rows = rows.filter((v) => isFool(v));
+    else if (type === 'fools') rows = rows.filter(mcIsFool);
+    else if (type === 'snapshot') rows = rows.filter((v) => v.type === 'snapshot' && !mcIsFool(v));
     else if (type !== 'all') rows = rows.filter((v) => v.type === type);
     if (query) rows = rows.filter((v) => v.id.toLowerCase().includes(query));
     // 分批渲染，保证老版本（含早期愚人节快照）不会被截断
@@ -122,16 +141,23 @@
       h('div.progress', null, bar),
       h('div.progress-meta', null, h('span.msg', null, ''), h('span.pct.tnum', null, '')),
     );
-    const badge = v.type === 'release' ? 'badge-green' : v.type === 'snapshot' ? 'badge-orange' : 'badge';
+    const badge = mcBadgeClass(v);
     // 无论是否已安装，点「安装」都进入创建向导（可选加载器；已存在的文件增量跳过）
     const action = h('button.btn.btn-sm.pressable', {
       title: installed ? '重新安装（可选择加载器，已存在的文件会跳过）' : '',
       onclick: () => window.Pages.download.openCreateWizard({ mc: v.id, mcEntry: v, startStep: 2 }),
     }, '安装');
 
+    const desc = mcFoolDesc(v);
+    const nameEl = desc
+      ? h('span.dl-name.dl-name-fools', null,
+        h('span', null, mcVersionName(v)),
+        h('span.dl-desc', { title: desc }, desc))
+      : h('span.dl-name', null, mcVersionName(v));
+
     const row = h('div.dl-row', null,
-      h('span.badge.' + badge, null, typeLabel(v.type)),
-      h('span.dl-name', null, v.id),
+      h('span.badge.' + badge, null, mcTypeLabel(v)),
+      nameEl,
       installed ? h('span.badge.badge-green', null, '✓ 已安装') : null,
       h('span.dl-time.grow', null, (v.releaseTime || '').slice(0, 10)),
       prog,
@@ -139,10 +165,6 @@
     );
     installState[v.id] = { bar, prog, action, row };
     return row;
-  }
-
-  function typeLabel(t) {
-    return { release: '正式', snapshot: '快照', old_beta: 'Beta', old_alpha: 'Alpha' }[t] || t;
   }
 
   async function installFlow(v, action) {
@@ -283,7 +305,6 @@
 // ============================================================ 创建实例向导
 (function () {
   let loaderVers = null;
-  const typeLabel = (t) => ({ release: '正式', snapshot: '快照', old_beta: 'Beta', old_alpha: 'Alpha' }[t] || t);
   async function openCreateWizard(preset) {
   const p0 = preset || {};
   let step = p0.startStep || 1;
@@ -356,6 +377,8 @@
       window.Dom.clear(list);
       let rows = (manifest.versions || []);
       if (mcFilter === 'old') rows = rows.filter((v) => v.type === 'old_beta' || v.type === 'old_alpha');
+      else if (mcFilter === 'fools') rows = rows.filter(mcIsFool);
+      else if (mcFilter === 'snapshot') rows = rows.filter((v) => v.type === 'snapshot' && !mcIsFool(v));
       else if (mcFilter !== 'all') rows = rows.filter((v) => v.type === mcFilter);
       if (mcQuery) rows = rows.filter((v) => v.id.toLowerCase().includes(mcQuery));
       rows = rows.slice(0, 600);
@@ -374,8 +397,8 @@
             });
           },
         },
-          h('span.badge.' + (v.type === 'release' ? 'badge-green' : v.type === 'snapshot' ? 'badge-orange' : 'badge'), null, typeLabel(v.type)),
-          h('div.grow', { style: { fontWeight: '600', fontSize: '13px' } }, v.id),
+          h('span.badge.' + mcBadgeClass(v), null, mcTypeLabel(v)),
+          h('div.grow', { style: { fontWeight: '600', fontSize: '13px' } }, mcVersionName(v)),
           h('span.dl-time', null, (v.releaseTime || '').slice(0, 10)),
         ));
       }
@@ -387,14 +410,14 @@
         style: { maxWidth: '220px' },
         oninput: window.Dom.debounce((e) => { mcQuery = e.target.value.trim().toLowerCase(); drawVersions(); }, 150),
       }),
-      h('div.seg', null, ['release', 'snapshot', 'old', 'all'].map((t) =>
+      h('div.seg', null, ['release', 'snapshot', 'fools', 'old', 'all'].map((t) =>
         h('button.seg-item.' + (mcFilter === t ? '.active' : ''), {
           onclick: (e) => {
             mcFilter = t;
             box.querySelectorAll('.seg-item').forEach((x) => x.classList.toggle('active', x === e.currentTarget));
             drawVersions();
           },
-        }, { release: '正式版', snapshot: '快照', old: '旧版', all: '全部' }[t]),
+        }, { release: '正式版', snapshot: '快照', fools: '愚人节', old: '旧版', all: '全部' }[t]),
       )),
     ));
     box.append(list);
