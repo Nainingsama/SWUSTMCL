@@ -1,24 +1,24 @@
 {
-  "version": "1.2.15",
-  "notes": "1.2.15：域账号支持浏览器登录，复用皮肤站网页已登录账号，无需在启动器输入密码；修复域邀请解析与切换状态。",
+  "version": "1.2.16",
+  "notes": "1.2.16：在 1.2.15 浏览器登录基础上，新增隐藏版本筛选模式，并修复账户页头像刷新失败显示 Steve。",
   "assets": [
     {
-      "name": "app-1.2.15.zip",
-      "size": 209293547,
-      "sha256": "8cadcd8bc717d7de4a44e8f2b6fe0422685a54f3da67d13dee6550fc361d3a67",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.15/app-1.2.15.zip"
+      "name": "app-1.2.16.zip",
+      "size": 209293169,
+      "sha256": "29f017b1bf5241598a612df0f50f207bec21582becf8efc783751a2764f10378",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.16/app-1.2.16.zip"
     },
     {
-      "name": "STMCL-1.2.15-win-x64.zip",
-      "size": 124828498,
-      "sha256": "4e4776aedaa00de30de6a99d5f95b4ebff2fed694c621a940b73377330532c20",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.15/STMCL-1.2.15-win-x64.zip"
+      "name": "STMCL-1.2.16-win-x64.zip",
+      "size": 124828118,
+      "sha256": "357b61be81533f55e67df63b4c1e3a6d74fff4b44899984e977386b701ac30e9",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.16/STMCL-1.2.16-win-x64.zip"
     },
     {
-      "name": "STMCL-1.2.15-Setup-x64.exe",
-      "size": 94401792,
-      "sha256": "4ae236d5df6bf7de80e7e02bb145d065c4fe86071cf58d5b0a84722ab8a7bf9c",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.15/STMCL-1.2.15-Setup-x64.exe"
+      "name": "STMCL-1.2.16-Setup-x64.exe",
+      "size": 94403968,
+      "sha256": "35f99989077ec6230309f15a8eddde0fce70758fde3f4d3b7c56b3a76d95b600",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.16/STMCL-1.2.16-Setup-x64.exe"
     }
   ]
 }

@@ -60,7 +60,8 @@
   let viewMode = localStorage.getItem('swustmcl.versionsView') || 'grid';
   let sortMode = localStorage.getItem('swustmcl.versionsSort') || 'name';
   let groupMode = localStorage.getItem('swustmcl.versionsGroup') || 'folder';
-  let showHidden = localStorage.getItem('swustmcl.showHidden') === '1';
+  // 只看已隐藏版本（筛选模式，不再把隐藏版本混在正常列表里）
+  let hiddenOnly = localStorage.getItem('swustmcl.hiddenOnly') === '1';
   let selectedId = window.Store.get('selectedInstance') || '';
   let selectedDir = window.Store.get('selectedInstanceDir') || ''; // 同名实例跨目录时用目录区分
   const isSelected = (x) => x.id === selectedId && (!selectedDir || x.dir === selectedDir);
@@ -90,12 +91,12 @@
     const on = !set.has(key);
     if (on) set.add(key); else set.delete(key);
     saveHiddenSet(set);
-    if (on && !showHidden && selectedId === v.id && (!selectedDir || selectedDir === v.dir)) {
+    if (selectedId === v.id && (!selectedDir || selectedDir === v.dir)) {
       selectedId = ''; selectedDir = '';
       window.Store.set({ selectedInstance: '', selectedInstanceDir: '' });
     }
     window.Toast.success(on
-      ? `已隐藏「${v.displayName || v.id}」` + (showHidden ? '' : '，可在左侧「已隐藏版本」中恢复')
+      ? `已隐藏「${v.displayName || v.id}」，可在「已隐藏版本」中查看`
       : `已取消隐藏「${v.displayName || v.id}」`);
     drawAll();
   }
@@ -187,10 +188,11 @@
     return h('span.badge', { title: '实例占用空间', dataset: { sizeFor: v.dir + '|' + v.id } }, cached != null ? '占用 ' + fmtSize(cached) : '占用 …');
   }
 
-  /** 右侧列表使用的可见实例（与左侧一致：滤掉底座 / 已隐藏版本） */
+  /** 右侧列表使用的实例（与左侧一致：滤掉底座；隐藏模式只留隐藏版本） */
   function visibleInstalled() {
     const showBases = localStorage.getItem('swustmcl.showBases') === '1';
-    return installedSorted().filter((v) => (showBases || !isBaseVersion(v)) && (showHidden || !isHiddenInst(v)));
+    const list = installedSorted().filter((v) => showBases || !isBaseVersion(v));
+    return hiddenOnly ? list.filter(isHiddenInst) : list.filter((v) => !isHiddenInst(v));
   }
 
   function openFolderOf(v) {
@@ -220,18 +222,34 @@
       hiddenBases = all.filter(isBaseVersion).length;
       all = all.filter((v) => !isBaseVersion(v));
     }
-    // 用户手动隐藏的不常用版本；「已隐藏版本」按钮可临时显示并取消隐藏
-    const hiddenCount = all.filter((v) => hidden.has(instKey(v))).length;
-    if (!showHidden) all = all.filter((v) => !hidden.has(instKey(v)));
+    // 用户手动隐藏的不常用版本：正常列表完全排除；「已隐藏版本」切换为只看隐藏版本
+    const visibleAll = all.filter((v) => !hidden.has(instKey(v)));
+    const hiddenAll = all.filter((v) => hidden.has(instKey(v)));
+    const hiddenCount = hiddenAll.length;
+    if (hiddenOnly && !hiddenCount) {
+      hiddenOnly = false;
+      localStorage.setItem('swustmcl.hiddenOnly', '0');
+    }
+    all = hiddenOnly ? hiddenAll : visibleAll;
     if (selectedId && !all.some((v) => isSelected(v))) { selectedId = ''; selectedDir = ''; }
 
     // ---------- 左：实例列表 ----------
     window.Dom.clear(side);
     side.append(
-      h('div.ver-side-row.ver-side-all' + (!selectedId ? '.chosen' : ''), {
+      h('div.ver-side-row.ver-side-all' + (!selectedId && !hiddenOnly ? '.chosen' : ''), {
         dataset: { vid: '' },
-        onclick: () => selectInstanceById(''),
-      }, svgIcon('cubes', 17), h('span.ellipsis.grow', null, '全部实例'), h('span.badge', null, String(all.length))),
+        onclick: () => {
+          if (hiddenOnly) {
+            hiddenOnly = false;
+            localStorage.setItem('swustmcl.hiddenOnly', '0');
+            selectedId = '';
+            selectedDir = '';
+            drawAll();
+            return;
+          }
+          selectInstanceById('');
+        },
+      }, svgIcon('cubes', 17), h('span.ellipsis.grow', null, '全部实例'), h('span.badge', null, String(visibleAll.length))),
     );
     // 分组方式：文件夹 / 游戏版本 / 类型（纯原版、整合包）
     const modeBtn = (mode, label, title) => h('button.ver-side-mode' + (groupMode === mode ? '.active' : ''), {
@@ -247,18 +265,6 @@
       modeBtn('version', '版本', '按 Minecraft 游戏版本分组'),
       modeBtn('type', '原版/整合', '按纯原版 / 整合包分类'),
     ));
-    if (hiddenCount) {
-      side.append(h('div.ver-side-row.ver-side-hidden-toggle' + (showHidden ? '.on' : ''), {
-        title: showHidden ? '点击恢复为不显示已隐藏版本' : '点击显示已隐藏版本，可在实例菜单中取消隐藏',
-        onclick: () => {
-          showHidden = !showHidden;
-          localStorage.setItem('swustmcl.showHidden', showHidden ? '1' : '0');
-          drawAll();
-        },
-      }, svgIcon(showHidden ? 'eye' : 'eyeOff', 15),
-        h('span.ellipsis.grow', null, showHidden ? '已隐藏版本（显示中）' : '已隐藏版本'),
-        h('span.badge', null, String(hiddenCount))));
-    }
     let collapsedDirs = [];
     try { collapsedDirs = JSON.parse(localStorage.getItem('swustmcl.collapsedDirs') || '[]') || []; } catch {}
     const isCollapsed = (dir) => collapsedDirs.some((d) => d.toLowerCase() === String(dir).toLowerCase());
@@ -352,7 +358,7 @@
       if (collapsed) continue;
       for (const v of items) {
         const hid = hidden.has(instKey(v));
-        side.append(h('div.ver-side-row.ver-side-child' + (isSelected(v) ? '.chosen' : '') + (hid ? '.is-hidden' : ''), {
+        side.append(h('div.ver-side-row.ver-side-child' + (isSelected(v) ? '.chosen' : ''), {
           title: v.dir + '\\versions\\' + v.id + (hid ? '（已隐藏）' : ''),
           dataset: { vid: v.id, vdir: v.dir || '' },
           onclick: () => selectInstanceById(v.id, v.dir),
@@ -365,8 +371,22 @@
         ));
       }
     }
+    side.append(h('span.spacer'));
+    if (hiddenCount) {
+      side.append(h('button.ver-side-btn.ver-side-hidden-btn' + (hiddenOnly ? '.on' : ''), {
+        title: hiddenOnly ? '当前只显示已隐藏版本，点击返回全部实例' : '只显示已隐藏版本，可在这里取消隐藏',
+        onclick: () => {
+          hiddenOnly = !hiddenOnly;
+          localStorage.setItem('swustmcl.hiddenOnly', hiddenOnly ? '1' : '0');
+          selectedId = '';
+          selectedDir = '';
+          drawAll();
+        },
+      }, svgIcon(hiddenOnly ? 'eye' : 'eyeOff', 14),
+        h('span.ellipsis.grow', null, hiddenOnly ? '已隐藏版本（点击返回）' : '已隐藏版本'),
+        h('span.badge', null, String(hiddenCount))));
+    }
     side.append(
-      h('span.spacer'),
       h('button.ver-side-btn', { onclick: () => addDirFlow() }, svgIcon('plus', 14), '添加与导入'),
       h('button.ver-side-btn', { onclick: () => importPackFlow() }, svgIcon('box', 14), '导入整合包'),
       h('button.ver-side-btn', { onclick: () => window.app.goto('settings') }, svgIcon('gear', 14), '全局游戏设置'),
@@ -433,7 +453,7 @@
 
     mainEl.append(
       h('div.ver-topbar', null,
-        h('div.ver-title-lg', null, '全部实例'),
+        h('div.ver-title-lg', null, hiddenOnly ? '已隐藏版本' : '全部实例'),
         h('span.spacer'),
         searchInp,
         h('button.btn.btn-ghost.btn-xs.pressable', {
@@ -465,7 +485,9 @@
 
     if (!filtered.length) {
       content.append(h('div.empty', null, h('div.empty-icon', null, svgIcon('cubes', 34)),
-        all.length ? '没有匹配的实例' : '未发现任何实例 —— 试试「下载游戏」或通过快捷方式自动发现 PCL/HMCL 目录'));
+        all.length
+          ? (hiddenOnly ? '没有匹配的已隐藏版本' : '没有匹配的实例')
+          : (hiddenOnly ? '还没有隐藏任何版本' : '未发现任何实例 —— 试试「下载游戏」或通过快捷方式自动发现 PCL/HMCL 目录')));
       return;
     }
     // 按当前分类方式分组（文件夹 / 游戏版本 / 类型），组内沿用当前排序方式
@@ -534,7 +556,7 @@
     const hd = window.Store.get('homeVersionDir') || '';
     const isSel = v.id === hv && (!hd || v.dir === hd);
     const hid = isHiddenInst(v);
-    return h('div.card.hoverable.ver-tile' + (isSel ? '.selected' : '') + (hid ? '.is-hidden' : ''), {
+    return h('div.card.hoverable.ver-tile' + (isSel ? '.selected' : ''), {
       onclick: () => { window.setLaunchTarget(v.id, v.dir); drawAll(); },
       ondblclick: (e) => { if (e.target.closest('button, a, input, select')) return; launchOne(v); },
     },
@@ -559,7 +581,7 @@
     const hd = window.Store.get('homeVersionDir') || '';
     const isSel = v.id === hv && (!hd || v.dir === hd);
     const hid = isHiddenInst(v);
-    return h('div.ver-row' + (isSel ? '.selected' : '') + (hid ? '.is-hidden' : ''), {
+    return h('div.ver-row' + (isSel ? '.selected' : ''), {
       onclick: () => { window.setLaunchTarget(v.id, v.dir); drawAll(); },
       ondblclick: (e) => { if (e.target.closest('button, a, input, select')) return; launchOne(v); },
     },

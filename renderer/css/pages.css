@@ -706,6 +706,9 @@ body.theme-light .ver-side-mode.active { background: var(--accent-soft); }
 .ver-side-hidden-toggle:hover { color: var(--text); }
 .ver-side-hidden-toggle.on { background: var(--accent-soft); color: var(--text); }
 .ver-side-hidden-toggle .badge { flex: none; }
+.ver-side-hidden-btn { margin-bottom: 2px; }
+.ver-side-hidden-btn .badge { flex: none; }
+.ver-side-hidden-btn.on { background: var(--accent-soft); color: var(--text); font-weight: 600; }
 
 .ver-side-row.is-hidden { opacity: .5; }
 .ver-side-row.is-hidden:hover { opacity: .85; }

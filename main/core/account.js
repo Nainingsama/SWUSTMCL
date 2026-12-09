@@ -395,6 +395,17 @@ async function fetchSkinTexture(uuid, name, force, hintSkinUrl, opts = {}) {
     } catch {}
   }
 
+  // 强制刷新/网络失败时优先使用上次成功缓存，避免账户页突然变成 Steve
+  if (!bytes) {
+    try {
+      const st = await fsp.stat(file);
+      if (st.isFile() && st.size > 0) {
+        const cachedBytes = await fsp.readFile(file);
+        return { file, cached: true, dataUrl: `data:image/png;base64,${cachedBytes.toString('base64')}` };
+      }
+    } catch {}
+  }
+
   if (!bytes) {
     // 内置默认皮肤：按 UUID 最低 16 位 hex 的奇偶分配 Steve / Alex（与 Mojang 规则一致）
     const hex = String(uuid || '').replace(/-/g, '') || '0';
