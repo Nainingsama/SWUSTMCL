@@ -163,9 +163,11 @@
     const ok = await window.Modal.confirm({ title: '移除域', message: '移除「' + item.name + '」？', danger: true, okText: '移除' });
     if (!ok) return;
     try {
+      const wasActive = state.activeId === item.id;
       await window.smcl.domainsRemove(item.id);
       await reloadState();
-      await switchTo('personal');
+      // 只有删掉当前域才需要回落个人域；删别的域不应打断正在使用的域
+      if (wasActive) await switchTo('personal');
       window.Toast.success('域已移除');
       if (after) after();
     } catch (e) { window.Toast.error(String((e && e.message) || e)); }

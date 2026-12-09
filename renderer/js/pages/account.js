@@ -144,7 +144,69 @@
       const user = h('input.input', { placeholder: '皮肤站账号（邮箱/用户名）', style: { marginTop: '8px' } });
       const pass = h('input.input', { type: 'password', placeholder: '密码', style: { marginTop: '8px' } });
       const dispName = h('input.input', { placeholder: '显示名（可选，默认用站点名称，如 LittleSkin）', style: { marginTop: '8px' } });
+      const activeDomain = window.DomainContext && window.DomainContext.active ? window.DomainContext.active() : null;
+      const browserEnabled = Boolean(
+        fixedRoot && activeDomain && !activeDomain.personal
+        && activeDomain.manifest && activeDomain.manifest.auth && activeDomain.manifest.auth.browserLogin
+      );
+      const browserBox = h('div');
       let meta = null;
+
+      function renderBrowserBox() {
+        window.Dom.clear(browserBox);
+        if (!browserEnabled) return;
+        const stage = h('div');
+        const btn = h('button.btn.btn-primary.pressable', {
+          style: { width: '100%' },
+          onclick: async () => {
+            clearErr();
+            if (!meta) return showErr('皮肤站地址识别失败，请稍后重试');
+            btn.disabled = true;
+            btn.textContent = '等待浏览器授权…';
+            busy(true, '等待浏览器授权…');
+            window.Dom.clear(stage).append(
+              h('div.faint', { style: { marginTop: '10px', lineHeight: '1.7' } }, '已打开浏览器授权页，请在网页中确认登录。'),
+            );
+            const unsub = window.smcl.onAuthlibBrowserStage((st) => {
+              if (!st || st.stage !== 'waiting') return;
+              window.Dom.clear(stage).append(
+                h('div.faint', { style: { marginTop: '10px', lineHeight: '1.7' } },
+                  '浏览器没有打开？授权码：',
+                  h('code', { style: { color: 'var(--text-strong, #fff)', letterSpacing: '0.06em' } }, st.userCode),
+                ),
+                h('button.btn.btn-ghost.btn-xs', {
+                  style: { marginTop: '7px' },
+                  onclick: () => window.smcl.authlibBrowserOpen().catch((e) => window.Toast.error(e.message)),
+                }, '重新打开授权页'),
+              );
+            });
+            closeSubs.push(unsub);
+            try {
+              const r = await window.smcl.authlibBrowserLogin(meta.root);
+              await afterAdded(api, `已通过浏览器登录：${r.selected ? r.selected.name : ''}`);
+            } catch (e) {
+              const message = String((e && e.message) || e).replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '').replace(/^Error:\s*/, '');
+              if (!/已取消浏览器登录/.test(message)) showErr(message);
+              window.Dom.clear(stage);
+              btn.disabled = false;
+              btn.textContent = '浏览器登录（使用网页已登录账号）';
+              busy(false);
+            }
+          },
+        }, '浏览器登录（使用网页已登录账号）');
+        browserBox.append(
+          btn,
+          h('div.faint', { style: { margin: '8px 0 16px', lineHeight: '1.7' } },
+            '浏览器里已经登录皮肤站时，只需要在授权页点一次确认；启动器不会接触密码。'),
+          stage,
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', margin: '2px 0 12px', color: 'var(--text-dim, #93a4b8)' } },
+            h('span', { style: { flex: '1', height: '1px', background: 'currentColor', opacity: '0.18' } }),
+            h('span', { style: { fontSize: '11px' } }, '或使用账号密码'),
+            h('span', { style: { flex: '1', height: '1px', background: 'currentColor', opacity: '0.18' } }),
+          ),
+        );
+      }
+
       async function identify(raw) {
         window.Dom.clear(metaBox).append(h('div.muted', null, '识别中…'));
         window.Dom.clear(formBox);
@@ -154,7 +216,8 @@
             h('span.badge.badge-purple', null, meta.serverName),
             h('span.faint.ellipsis', null, meta.root),
           ));
-          window.Dom.clear(formBox).append(user, pass, dispName);
+          renderBrowserBox();
+          window.Dom.clear(formBox).append(browserBox, user, pass, dispName);
         } catch (e) {
           meta = null;
           window.Dom.clear(metaBox).append(h('div.faint', { style: { color: '#ff8d92' } }, String(e.message || e).replace(/^Error: /, '')));
@@ -254,6 +317,7 @@
     api.then(() => { // 弹窗以任何方式关闭：清理订阅
       closeSubs.forEach((u) => { try { u(); } catch {} });
       closeSubs = [];
+      try { window.smcl.authlibBrowserCancel(); } catch {}
     });
     return api;
   }

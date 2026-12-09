@@ -193,17 +193,60 @@ function send(channel, payload) {
 
 // ------------------------------------------------------------ 单实例锁 / 域邀请协议
 function protocolUrlFromArgs(argv) {
-  return (argv || []).find((arg) => /^swustmcl:\/\//i.test(String(arg || ''))) || '';
+  return core.domains.inviteFromArgs(argv);
+}
+
+/** 切换域并同步账号/登录方式；协议邀请与渲染层共用同一套逻辑。 */
+async function activateDomain(target) {
+  const id = String(target || 'personal');
+  const before = core.domains.active();
+  if (before.id === 'personal') {
+    const currentId = core.accountstore.activeId();
+    if (currentId) settingsLib.save({ personalAccountId: currentId });
+  }
+  const state = core.domains.setActive(id);
+  const domain = core.domains.active();
+  const normalizeRoot = (value) => String(value || '').replace(/\/+$/, '');
+  let accountEntry = null;
+  if (domain.personal) {
+    const savedId = settingsLib.all().personalAccountId || '';
+    accountEntry = core.accountstore.list().find((a) => a.uid === savedId) || null;
+  } else {
+    const root = normalizeRoot(domain.manifest && domain.manifest.auth && domain.manifest.auth.yggdrasilUrl);
+    accountEntry = core.accountstore.list().find(
+      (a) => a.type === 'authlib' && normalizeRoot(a.payload && a.payload.root) === root
+    ) || null;
+  }
+  if (accountEntry) {
+    if (accountEntry.type === 'offline') {
+      settingsLib.save({ loginMode: 'offline', playerName: accountEntry.name });
+    } else if (accountEntry.type === 'msa') {
+      settingsLib.setSecret('msa', accountEntry.payload);
+      settingsLib.save({ loginMode: 'msa', playerName: accountEntry.name });
+    } else if (accountEntry.type === 'authlib') {
+      settingsLib.setSecret('authlib', accountEntry.payload);
+      settingsLib.save({ loginMode: 'authlib' });
+    }
+    core.accountstore.setActive(accountEntry.uid);
+  } else {
+    core.accountstore.setActive('');
+    settingsLib.setSecret('authlib', null);
+    settingsLib.setSecret('msa', null);
+    settingsLib.save({ loginMode: domain.personal ? 'offline' : 'authlib' });
+  }
+  log.info('已切换域：' + (domain.name || domain.id));
+  return { state, account: core.account.accountState(), cfReady: core.content.hasCfKey() };
 }
 
 async function handleProtocolUrl(raw) {
   try {
-    const url = new URL(String(raw));
-    if (url.hostname !== 'add-domain' && url.hostname !== 'domain') return;
-    const target = url.searchParams.get('url');
-    if (!target) throw new Error('邀请缺少域地址');
+    // open-url 会收到所有 swustmcl:// 链接，非域邀请直接忽略
+    if (!core.domains.inviteFromArgs([raw])) return;
+    const target = core.domains.normalizeBase(raw);
     rememberPersonalAccount();
     const item = await core.domains.add(target);
+    // 窗口还没加载完时 domains:added 会丢失，这里先完成账号切换，保证状态一致
+    try { await activateDomain(item.id); } catch (e) { log.warn('域已添加，但自动切换失败：' + (e && e.message)); }
     send('domains:added', item);
     if (win) {
       if (win.isMinimized()) win.restore();
@@ -1858,49 +1901,13 @@ ipcMain.handle('servers:remove', (_e, id) => core.servers.remove(String(id || ''
 // ---------- 启动器域 ----------
 ipcMain.handle('domains:list', () => core.domains.list());
 ipcMain.handle('domains:state', () => core.domains.state());
-ipcMain.handle('domains:setActive', async (_e, payload) => {
-  const target = String((payload && payload.id) || 'personal');
-  const before = core.domains.active();
-  if (before.id === 'personal') {
-    const currentId = core.accountstore.activeId();
-    if (currentId) settingsLib.save({ personalAccountId: currentId });
-  }
-  const state = core.domains.setActive(target);
-  const domain = core.domains.active();
-  const normalizeRoot = (value) => String(value || '').replace(/\/+$/, '');
-  let accountEntry = null;
-  if (domain.personal) {
-    const savedId = settingsLib.all().personalAccountId || '';
-    accountEntry = core.accountstore.list().find((a) => a.uid === savedId) || null;
-  } else {
-    const root = normalizeRoot(domain.manifest && domain.manifest.auth && domain.manifest.auth.yggdrasilUrl);
-    accountEntry = core.accountstore.list().find(
-      (a) => a.type === 'authlib' && normalizeRoot(a.payload && a.payload.root) === root
-    ) || null;
-  }
-  if (accountEntry) {
-    if (accountEntry.type === 'offline') {
-      settingsLib.save({ loginMode: 'offline', playerName: accountEntry.name });
-    } else if (accountEntry.type === 'msa') {
-      settingsLib.setSecret('msa', accountEntry.payload);
-      settingsLib.save({ loginMode: 'msa', playerName: accountEntry.name });
-    } else if (accountEntry.type === 'authlib') {
-      settingsLib.setSecret('authlib', accountEntry.payload);
-      settingsLib.save({ loginMode: 'authlib' });
-    }
-    core.accountstore.setActive(accountEntry.uid);
-  } else {
-    core.accountstore.setActive('');
-    settingsLib.setSecret('authlib', null);
-    settingsLib.setSecret('msa', null);
-    settingsLib.save({ loginMode: domain.personal ? 'offline' : 'authlib' });
-  }
-  log.info('已切换域：' + (domain.name || domain.id));
-  return { state, account: core.account.accountState(), cfReady: core.content.hasCfKey() };
-});
-ipcMain.handle('domains:add', (_e, payload) => {
+ipcMain.handle('domains:setActive', async (_e, payload) => activateDomain(String((payload && payload.id) || 'personal')));
+ipcMain.handle('domains:add', async (_e, payload) => {
   rememberPersonalAccount();
-  return core.domains.add(String((payload && payload.input) || ''));
+  const item = await core.domains.add(String((payload && payload.input) || ''));
+  // 与协议邀请保持一致：添加后立即同步账号，避免渲染层切换失败时账号还停在旧域
+  try { await activateDomain(item.id); } catch (e) { log.warn('域已添加，但自动切换失败：' + (e && e.message)); }
+  return item;
 });
 ipcMain.handle('domains:remove', (_e, payload) => core.domains.remove(String((payload && payload.id) || '')));
 ipcMain.handle('domains:refresh', (_e, payload) => core.domains.refresh(String((payload && payload.id) || '')));
@@ -2169,8 +2176,8 @@ ipcMain.handle('authlib:meta', async (_e, payload) => {
   return core.authlib.fetchMeta(String((payload && payload.url) || ''));
 });
 
-ipcMain.handle('authlib:login', async (_e, payload) => {
-  const r = await core.authlib.login(String(payload.url), String(payload.username), String(payload.password));
+/** 把一次 authlib 登录结果写入账户库；密码登录与浏览器授权共用。 */
+async function storeAuthlibSession(r, username) {
   const domain = activeSiteDomain();
   const domainRoot = activeDomainRoot();
   if (domain && (!domainRoot || normalizeDomainRoot(r.root) !== domainRoot)) {
@@ -2178,21 +2185,131 @@ ipcMain.handle('authlib:login', async (_e, payload) => {
   }
   let selected = r.selected;
   let accessToken = r.accessToken;
+  let clientToken = r.clientToken || '';
   if (!selected && r.profiles.length) {
-    const pick = await core.authlib.selectProfile(r.root, accessToken, r.profiles[0].id);
+    const pick = await core.authlib.selectProfile(r.root, accessToken, r.profiles[0].id, clientToken);
     accessToken = pick.accessToken;
+    clientToken = pick.clientToken || clientToken;
     selected = pick.selected;
   }
-  settingsLib.setSecret('authlib', {
-    root: r.root, serverName: r.serverName || '', accessToken, clientToken: r.clientToken,
-    profiles: r.profiles, selected, username: String(payload.username || ''),
+  const accountName = String(username || (selected && selected.name) || r.root);
+  const payload = {
+    root: r.root, serverName: r.serverName || '', accessToken, clientToken,
+    profiles: r.profiles, selected, skinUrl: (selected && selected.skinUrl) || '',
+    username: accountName,
+  };
+  settingsLib.setSecret('authlib', payload);
+  const alUid = core.accountstore.upsert({
+    uid: 'authlib-' + r.root + '-' + (selected ? selected.id : ''),
+    type: 'authlib',
+    name: selected ? selected.name : r.root,
+    uuid: selected ? selected.id : '',
+    payload,
   });
-  const alUid = core.accountstore.upsert({ uid: 'authlib-' + r.root + '-' + (selected ? selected.id : ''), type: 'authlib', name: selected ? selected.name : r.root, uuid: selected ? selected.id : '', payload: { root: r.root, serverName: r.serverName || '', accessToken, clientToken: r.clientToken, profiles: r.profiles, selected, skinUrl: (selected && selected.skinUrl) || '', username: String(payload.username || '') } });
   if (selected) core.account.clearAvatarCache(selected.id, selected.name);
   core.accountstore.setActive(alUid);
   settingsLib.save({ loginMode: 'authlib' });
   log.info('皮肤站登录成功：' + (selected ? selected.name : '?') + ' @ ' + r.root);
   return { serverName: r.serverName, profiles: r.profiles, selected };
+}
+
+let browserAuthAbort = null;
+let lastBrowserAuthUrl = '';
+
+function abortableSleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new Error('已取消浏览器登录'));
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('已取消浏览器登录'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+ipcMain.handle('authlib:login', async (_e, payload) => {
+  const r = await core.authlib.login(String(payload.url), String(payload.username), String(payload.password));
+  return storeAuthlibSession(r, String(payload.username || ''));
+});
+
+ipcMain.handle('authlib:browserLogin', async (_e, payload) => {
+  const domain = activeSiteDomain();
+  if (!domain) throw new Error('浏览器登录仅支持站点型域');
+  const domainRoot = activeDomainRoot();
+  const requestedRoot = normalizeDomainRoot((payload && payload.root) || domainRoot);
+  if (!domainRoot || requestedRoot !== domainRoot) {
+    throw new Error('当前域未配置对应的皮肤站认证地址');
+  }
+  const manifest = domain.manifest || {};
+  if (!(manifest.auth && manifest.auth.browserLogin)) {
+    throw new Error('该皮肤站未启用浏览器登录，请使用账号密码登录');
+  }
+  const base = String(domain.url || '').replace(/\/+$/, '');
+  if (!base) throw new Error('域地址为空，请刷新域清单');
+
+  if (browserAuthAbort) browserAuthAbort.abort();
+  const ctl = new AbortController();
+  browserAuthAbort = ctl;
+  try {
+    const device = await core.authlib.browserStart(base, '星启启动器');
+    const url = base + '/#/launcher-login?code=' + encodeURIComponent(device.userCode);
+    lastBrowserAuthUrl = url;
+    send('authlib:browserStage', {
+      stage: 'waiting',
+      userCode: device.userCode,
+      url,
+      expiresIn: device.expiresIn,
+    });
+    try { await shell.openExternal(url); } catch {}
+    log.info('浏览器登录已发起，等待网页授权：' + device.userCode);
+
+    const deadline = Date.now() + device.expiresIn * 1000;
+    let networkErrors = 0;
+    while (Date.now() < deadline) {
+      await abortableSleep(device.interval * 1000, ctl.signal);
+      if (ctl.signal.aborted) throw new Error('已取消浏览器登录');
+      let data;
+      try {
+        data = await core.authlib.browserPoll(base, device.deviceCode);
+        networkErrors = 0;
+      } catch (e) {
+        if (e.status === 410 || e.status === 403 || e.status === 401 || e.status === 400) throw e;
+        networkErrors += 1;
+        if (networkErrors >= 3) throw e;
+        continue;
+      }
+      if (!data || data.status === 'pending') continue;
+      if (data.status !== 'approved' || !data.accessToken) {
+        throw new Error('浏览器授权未完成，请重新发起登录');
+      }
+      const { profiles, selected } = core.authlib.profilesFromToken(data);
+      return await storeAuthlibSession({
+        root: domainRoot,
+        serverName: data.serverName || domain.name || '',
+        accessToken: data.accessToken,
+        clientToken: data.clientToken || '',
+        profiles,
+        selected,
+      }, data.username || '');
+    }
+    throw new Error('浏览器授权超时，请重新发起登录');
+  } finally {
+    if (browserAuthAbort === ctl) browserAuthAbort = null;
+  }
+});
+
+ipcMain.on('authlib:browserCancel', () => {
+  if (browserAuthAbort) browserAuthAbort.abort();
+});
+
+ipcMain.handle('authlib:browserOpen', async () => {
+  if (!lastBrowserAuthUrl) throw new Error('没有待授权的浏览器登录');
+  await shell.openExternal(lastBrowserAuthUrl);
+  return true;
 });
 
 ipcMain.handle('accounts:selectProfile', async (_e, payload) => {

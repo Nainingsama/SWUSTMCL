@@ -32,13 +32,22 @@ function writeStore(store) {
   fs.writeFileSync(storePath(), JSON.stringify(store, null, 2), 'utf8');
 }
 
+/** 从 Windows 启动参数里找域邀请 URI（协议点击 / 第二实例）。 */
+function inviteFromArgs(argv) {
+  const pattern = /^(?:swustmcl:\/\/(?:add-domain|domain)(?:[/?#]|$)|swustmcl:domain:|ymcl:site:)/i;
+  return (argv || []).find((arg) => pattern.test(String(arg || ''))) || '';
+}
+
 function decodeInvite(input) {
   let value = String(input || '').trim();
   if (!value) throw new Error('请填写域地址或邀请内容');
-  if (value.startsWith('swustmcl:domain:')) value = decodeURIComponent(value.slice('swustmcl:domain:'.length));
-  else if (value.startsWith('ymcl:site:')) value = decodeURIComponent(value.slice('ymcl:site:'.length));
-  else if (/^swustmcl:\/\/add-domain/i.test(value)) {
-    const url = new URL(value);
+  if (/^swustmcl:domain:/i.test(value)) {
+    try { value = decodeURIComponent(value.slice('swustmcl:domain:'.length)); } catch { throw new Error('启动器邀请编码不正确'); }
+  } else if (/^ymcl:site:/i.test(value)) {
+    try { value = decodeURIComponent(value.slice('ymcl:site:'.length)); } catch { throw new Error('启动器邀请编码不正确'); }
+  } else if (/^swustmcl:\/\/(?:add-domain|domain)(?:[/?#]|$)/i.test(value)) {
+    let url;
+    try { url = new URL(value); } catch { throw new Error('启动器邀请格式不正确'); }
     value = url.searchParams.get('url') || '';
   } else if (/^swustmcl:\/\//i.test(value)) {
     throw new Error('不支持的启动器邀请');
@@ -176,6 +185,7 @@ function normalizeManifest(raw, base) {
       yggdrasilUrl: resolveUrl(auth.yggdrasilUrl || raw.yggdrasilUrl, base),
       loginUrl: String(auth.loginUrl || ''),
       playersUrl: String(auth.playersUrl || ''),
+      browserLogin: auth.browserLogin === true,
     },
     curseforge: {
       relayUrl: resolveUrl((raw.curseforge && raw.curseforge.relayUrl) || '', base),
@@ -347,4 +357,4 @@ async function installResource(domainId, resourceId, instanceDir, onProgress) {
   return { ...file, path: target, installed: true };
 }
 
-module.exports = { list, state, active, find, add, refresh, remove, setActive, downloadResource, installResource, normalizeBase, manifestUrl };
+module.exports = { list, state, active, find, add, refresh, remove, setActive, downloadResource, installResource, normalizeBase, inviteFromArgs, manifestUrl };

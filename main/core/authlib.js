@@ -119,6 +119,78 @@ async function selectProfile(rootUrl, accessToken, profileId, clientToken) {
   };
 }
 
+function normalizeBaseUrl(url) {
+  const raw = String(url || '').trim().replace(/\/+$/, '');
+  let u;
+  try { u = new URL(raw); } catch { throw new Error('站点地址无效'); }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('站点地址只支持 http/https');
+  return raw;
+}
+
+async function requestJson(url, body) {
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body || {}),
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch (e) {
+    throw new Error('连接皮肤站失败：' + (e && e.message ? e.message : '网络错误'));
+  }
+  let json = null;
+  try { json = await res.json(); } catch {}
+  if (!res.ok) {
+    const message = (json && json.error && json.error.message)
+      || (json && json.errorMessage)
+      || `HTTP ${res.status}`;
+    const err = new Error(message);
+    err.status = res.status;
+    err.code = (json && json.error && json.error.code) || (json && json.error) || '';
+    throw err;
+  }
+  return json && json.ok === true && Object.prototype.hasOwnProperty.call(json, 'data') ? json.data : json;
+}
+
+function profilesFromToken(j) {
+  const profiles = (Array.isArray(j && j.availableProfiles) ? j.availableProfiles : [])
+    .filter((p) => p && p.id && p.name)
+    .map((p) => ({ id: String(p.id), name: String(p.name), skinUrl: skinUrlOf(p) }));
+  const sp = j && j.selectedProfile;
+  const selected = sp && sp.id && sp.name
+    ? { id: String(sp.id), name: String(sp.name), skinUrl: skinUrlOf(sp) }
+    : null;
+  return { profiles, selected };
+}
+
+/**
+ * 浏览器登录（设备码）：启动器领取 deviceCode，用户已在网页登录的账号
+ * 在授权页点一次确认，启动器轮询换取 Yggdrasil 令牌。
+ */
+async function browserStart(baseUrl, clientName) {
+  const base = normalizeBaseUrl(baseUrl);
+  const data = await requestJson(`${base}/api/auth/launcher/device`, {
+    clientName: String(clientName || '星启启动器').slice(0, 40),
+  });
+  if (!data || !data.deviceCode || !data.userCode) {
+    throw new Error('皮肤站没有返回有效的浏览器登录设备码');
+  }
+  return {
+    base,
+    deviceCode: String(data.deviceCode),
+    userCode: String(data.userCode),
+    interval: Math.max(1, Math.min(10, Number(data.interval) || 2)),
+    expiresIn: Math.max(30, Math.min(1800, Number(data.expiresIn) || 600)),
+  };
+}
+
+async function browserPoll(baseUrl, deviceCode) {
+  return requestJson(`${normalizeBaseUrl(baseUrl)}/api/auth/launcher/device/token`, {
+    deviceCode: String(deviceCode || ''),
+  });
+}
+
 /**
  * 确保 authlib-injector.jar 存在（缺则下载）。
  * 放在启动器自己的 userData/injector/ 下 —— 不写用户的 .minecraft：
@@ -151,4 +223,7 @@ async function ensureInjector() {
   throw new Error(`注入器下载失败——所有镜像均不可达（${lastErr ? lastErr.message : '网络错误'}）。请检查网络或开启 DoH 后重试`);
 }
 
-module.exports = { normalizeRoot, fetchMeta, login, selectProfile, ensureInjector, INJECTOR_VERSION };
+module.exports = {
+  normalizeRoot, fetchMeta, login, selectProfile, ensureInjector, INJECTOR_VERSION,
+  browserStart, browserPoll, profilesFromToken,
+};

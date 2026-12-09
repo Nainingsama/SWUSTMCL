@@ -183,6 +183,10 @@ contextBridge.exposeInMainWorld('smcl', {
   // 第三方皮肤站（authlib-injector）
   authlibMeta: (url) => ipcRenderer.invoke('authlib:meta', { url }),
   authlibLogin: (url, username, password) => ipcRenderer.invoke('authlib:login', { url, username, password }),
+  authlibBrowserLogin: (root) => ipcRenderer.invoke('authlib:browserLogin', { root }),
+  authlibBrowserCancel: () => ipcRenderer.send('authlib:browserCancel'),
+  authlibBrowserOpen: () => ipcRenderer.invoke('authlib:browserOpen'),
+  onAuthlibBrowserStage: (cb) => on('authlib:browserStage', cb),
   authlibSelectProfile: (profileId) => ipcRenderer.invoke('authlib:selectProfile', { profileId }),
   accountsSelectProfile: (uid, profileId) => ipcRenderer.invoke('accounts:selectProfile', { uid, profileId }),
   authlibLogout: () => ipcRenderer.send('authlib:logout'),
