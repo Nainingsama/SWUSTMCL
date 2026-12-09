@@ -13,10 +13,6 @@
 !macroend
 
 !macro customUnInstall
-  ; 交互式卸载时询问是否同时删除游戏数据；默认保留，避免误删存档
-  IfSilent stmclUninstallKeepData
-  MessageBox MB_YESNO|MB_ICONQUESTION "是否同时删除游戏数据与启动器配置？$\r$\n$\r$\n会删除：$\r$\n$INSTDIR\.minecraft$\r$\n$INSTDIR\userdata$\r$\n$\r$\n选择“否”将保留存档、模组和账户配置。" IDNO stmclUninstallKeepData
-  RMDir /r "$INSTDIR\.minecraft"
-  RMDir /r "$INSTDIR\userdata"
-  stmclUninstallKeepData:
+  ; 卸载/重装一律保留 userdata 与 .minecraft，避免最后一步误删账户、设置和存档。
+  ; 需要彻底清理时，由用户自行删除安装目录下的 userdata 和 .minecraft。
 !macroend

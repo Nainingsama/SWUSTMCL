@@ -21,6 +21,60 @@ if (app.isPackaged) {
   app.setPath('userData', path.join(path.dirname(app.getPath('exe')), 'userdata'));
 }
 
+// ------------------------------------------------------------ 旧版数据迁移（先于 settings.init）
+// 早期版本把配置/账号存在 %APPDATA%\SWUSTMCL；便携模式改用安装目录\userdata 后，
+// 跨版本手动安装不会自动带过去。这里做一次性补全：
+//   - 配置/服务器/域/游戏历史：新目录缺什么补什么
+//   - 账号密钥：必须连同 Chromium 的 Local State（DPAPI 加密密钥）一起复制，
+//     只复制 secrets.bin 会解不开，表现为账号仍然丢失
+if (app.isPackaged) {
+  try {
+    const ud = app.getPath('userData');
+    const appdata = process.env.APPDATA || path.join(require('os').homedir(), 'AppData', 'Roaming');
+    const legacy = ['SWUSTMCL', 'STMCL', 'swustmcl']
+      .map((n) => path.join(appdata, n))
+      .filter((d) => path.resolve(d) !== path.resolve(ud))
+      .filter((d) => fs.existsSync(path.join(d, 'swustmcl-config.json')))
+      .sort((a, b) => {
+        try {
+          return fs.statSync(path.join(b, 'swustmcl-config.json')).mtimeMs
+            - fs.statSync(path.join(a, 'swustmcl-config.json')).mtimeMs;
+        } catch { return 0; }
+      })[0];
+    if (legacy) {
+      fs.mkdirSync(ud, { recursive: true });
+      const cfg = path.join(ud, 'swustmcl-config.json');
+      const secrets = path.join(ud, 'secrets.bin');
+      const secretsMissing = !fs.existsSync(secrets)
+        || (() => { try { return fs.statSync(secrets).size < 128; } catch { return true; } })();
+      if (!fs.existsSync(cfg)) {
+        fs.copyFileSync(path.join(legacy, 'swustmcl-config.json'), cfg);
+      }
+      for (const f of ['servers.json', 'domains.json', 'version_manifest_cache.json', 'mod-names-user.json', 'play-history.json']) {
+        const src = path.join(legacy, f);
+        const dest = path.join(ud, f);
+        if (fs.existsSync(src) && !fs.existsSync(dest)) fs.copyFileSync(src, dest);
+      }
+      const legacySecrets = path.join(legacy, 'secrets.bin');
+      const legacyState = path.join(legacy, 'Local State');
+      if (secretsMissing && fs.existsSync(legacySecrets)) {
+        fs.copyFileSync(legacySecrets, secrets);
+        // 加密密钥跟着一起换，否则旧 secrets.bin 无法解密
+        if (fs.existsSync(legacyState)) fs.copyFileSync(legacyState, path.join(ud, 'Local State'));
+      }
+      for (const d of ['domain-resources', 'wallpapers']) {
+        const src = path.join(legacy, d);
+        if (fs.existsSync(src)) {
+          fs.cpSync(src, path.join(ud, d), { recursive: true, force: false, errorOnExist: false });
+        }
+      }
+      console.log('[boot] 已迁移旧版用户数据：' + legacy + ' → ' + ud);
+    }
+  } catch (e) {
+    console.warn('[boot] 旧版用户数据迁移失败：' + (e && e.message));
+  }
+}
+
 // ------------------------------------------------------------ GPU 兜底（先于 ready）
 const FALLBACK_ARGS = ['--no-sandbox', '--disable-gpu-sandbox', '--disable-gpu-compositing'];
 const MARKER_ARG = '--swustmcl-gpu-fallback';
@@ -563,19 +617,27 @@ app.whenReady().then(async () => {
     }
   } catch {}
   wall.registerHandler();
-  // 便携目录：旧版本默认把游戏装到 %APPDATA%\.minecraft，这里一次性改到启动器同目录
+  // 游戏目录：只有在“当前目录是空的、旧版 %APPDATA%\.minecraft 有内容”时才回退，
+  // 绝不强行把已有游戏数据改到空目录，避免升级后版本/存档看起来消失。
   try {
     const APPDATA = process.env.APPDATA || path.join(require('os').homedir(), 'AppData', 'Roaming');
     const legacy = path.join(APPDATA, '.minecraft');
-    const portable = path.join(path.dirname(app.getPath('exe')), '.minecraft');
-    const migrateFlag = path.join(app.getPath('userData'), 'portable-dir.flag');
+    const hasContent = (dir) => {
+      try {
+        const entries = fs.readdirSync(dir, { withFileTypes: true });
+        if (entries.some((e) => e.name !== 'versions')) return true;
+        const versions = path.join(dir, 'versions');
+        return fs.existsSync(versions) && fs.readdirSync(versions).length > 0;
+      } catch {
+        return false;
+      }
+    };
     const cur = settingsLib.all().mcDir || '';
-    const isLegacy = cur && path.resolve(cur).toLowerCase() === path.resolve(legacy).toLowerCase();
-    if (app.isPackaged && isLegacy && !fs.existsSync(migrateFlag) && path.resolve(portable) !== path.resolve(legacy)) {
-      settingsLib.save({ mcDir: portable });
-      log.info('游戏目录迁移：' + legacy + ' → ' + portable);
+    if (app.isPackaged && cur && path.resolve(cur) !== path.resolve(legacy)
+        && !hasContent(cur) && hasContent(legacy)) {
+      settingsLib.save({ mcDir: legacy });
+      log.info('游戏目录回退到旧版位置：' + cur + ' → ' + legacy);
     }
-    if (app.isPackaged) fs.writeFileSync(migrateFlag, new Date().toISOString(), 'utf8');
     const finalDir = settingsLib.all().mcDir;
     if (finalDir) {
       fs.mkdirSync(path.join(finalDir, 'versions'), { recursive: true });
