@@ -376,52 +376,68 @@ async function apply() {
   const tmpDir = updatesDir();
   const updateDir = prepared.stagedDir;
   const appDir = path.dirname(app.getPath('exe'));
-  const batPath = path.join(tmpDir, 'swap.bat');
-  const bat = [
-    '@echo off',
-    'setlocal enabledelayedexpansion',
-    `set "APP=${appDir.replace(/\//g, '\\')}"`,
-    `set "STAGED=${updateDir.replace(/\//g, '\\')}"`,
-    `set "BACKUP=%APP%\\.update-backup"`,
-    `set "LAUNCH=STMCL.exe"`,
-    'rem 等主进程退出',
-    ':wait',
-    'tasklist /FI "IMAGENAME eq %LAUNCH%" 2>NUL | find /I "%LAUNCH%" >NUL && (timeout /t 1 /nobreak >NUL & goto wait)',
-    'rem 先备份程序自带目录；userdata / .minecraft / logs 等用户数据一律不动',
-    'if exist "%BACKUP%" rd /s /q "%BACKUP%"',
-    'mkdir "%BACKUP%" 2>NUL',
-    'if exist "%APP%\\resources" move /y "%APP%\\resources" "%BACKUP%\\resources" >NUL',
-    'if exist "%APP%\\locales" move /y "%APP%\\locales" "%BACKUP%\\locales" >NUL',
-    'if exist "%APP%\\resources.pak" move /y "%APP%\\resources.pak" "%BACKUP%\\resources.pak" >NUL',
-    'if exist "%APP%\\%LAUNCH%" move /y "%APP%\\%LAUNCH%" "%BACKUP%\\%LAUNCH%" >NUL',
-    'rem 覆盖写入新版本（平铺结构）',
-    'xcopy /e /i /y "%STAGED%\\*" "%APP%\\" >NUL',
-    'if errorlevel 1 goto rollback',
-    'if not exist "%APP%\\%LAUNCH%" goto rollback',
-    'rd /s /q "%BACKUP%" 2>NUL',
-    'start "" "%APP%\\%LAUNCH%"',
-    'endlocal',
-    'exit /b 0',
-    ':rollback',
-    'if exist "%APP%\\resources" rd /s /q "%APP%\\resources"',
-    'if exist "%APP%\\locales" rd /s /q "%APP%\\locales"',
-    'if exist "%APP%\\resources.pak" del /f /q "%APP%\\resources.pak"',
-    'if exist "%APP%\\%LAUNCH%" del /f /q "%APP%\\%LAUNCH%"',
-    'if exist "%BACKUP%\\resources" move /y "%BACKUP%\\resources" "%APP%\\resources" >NUL',
-    'if exist "%BACKUP%\\locales" move /y "%BACKUP%\\locales" "%APP%\\locales" >NUL',
-    'if exist "%BACKUP%\\resources.pak" move /y "%BACKUP%\\resources.pak" "%APP%\\resources.pak" >NUL',
-    'if exist "%BACKUP%\\%LAUNCH%" move /y "%BACKUP%\\%LAUNCH%" "%APP%\\%LAUNCH%" >NUL',
-    'echo 更新写入失败，已恢复旧版本。',
-    'pause',
-    'exit /b 1',
+  const psQuote = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+  const ps1Path = path.join(tmpDir, 'swap.ps1');
+  const ps1 = [
+    "$ErrorActionPreference = 'Stop'",
+    `$app = ${psQuote(appDir)}`,
+    `$staged = ${psQuote(updateDir)}`,
+    "$backup = Join-Path $app '.update-backup'",
+    "$log = Join-Path $env:TEMP 'STMCL-update.log'",
+    'function Write-Log([string]$m) { try { Add-Content -LiteralPath $log -Value ((Get-Date -Format "yyyy-MM-dd HH:mm:ss") + " " + $m) -Encoding UTF8 } catch {} }',
+    'function Restore-Backup {',
+    "  foreach ($name in @('resources','locales','resources.pak','STMCL.exe')) {",
+    '    $cur = Join-Path $app $name',
+    '    $bak = Join-Path $backup $name',
+    '    if (Test-Path -LiteralPath $cur) { Remove-Item -LiteralPath $cur -Recurse -Force }',
+    '    if (Test-Path -LiteralPath $bak) { Move-Item -LiteralPath $bak -Destination $cur -Force }',
+    '  }',
+    '}',
+    "Write-Log '更新脚本启动，等待旧进程退出'",
+    `$deadline = (Get-Date).AddSeconds(90)`,
+    `while ((Get-Process -Id ${process.pid} -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 400 }`,
+    `if (Get-Process -Id ${process.pid} -ErrorAction SilentlyContinue) { Write-Log '等待旧进程退出超时，已取消更新'; exit 1 }`,
+    'Start-Sleep -Milliseconds 700',
+    'try {',
+    '  if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }',
+    '  New-Item -ItemType Directory -Path $backup -Force | Out-Null',
+    "  foreach ($name in @('resources','locales','resources.pak','STMCL.exe')) {",
+    '    $src = Join-Path $app $name',
+    '    if (Test-Path -LiteralPath $src) { Move-Item -LiteralPath $src -Destination (Join-Path $backup $name) -Force }',
+    '  }',
+    "  Copy-Item -Path (Join-Path $staged '*') -Destination $app -Recurse -Force",
+    "  if (-not (Test-Path -LiteralPath (Join-Path $app 'STMCL.exe'))) { throw '新版本缺少 STMCL.exe' }",
+    '  Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue',
+    "  Write-Log '更新完成，启动新版本'",
+    "  Start-Process -FilePath (Join-Path $app 'STMCL.exe') -WorkingDirectory $app",
+    '  exit 0',
+    '} catch {',
+    "  Write-Log ('更新失败：' + $_.Exception.Message + '，开始回滚')",
+    "  try { Restore-Backup } catch { Write-Log ('回滚失败：' + $_.Exception.Message) }",
+    '  exit 1',
+    '}',
   ].join('\r\n');
-  await fsp.writeFile(batPath, bat, 'utf8');
+  // PowerShell 5.1 只有带 BOM 的 UTF-8 才能正确识别中文路径
+  await fsp.writeFile(ps1Path, Buffer.from('\ufeff' + ps1, 'utf8'));
+
+  // 用 wscript 的隐藏窗口运行 PowerShell，避免更新时弹出并卡住一个终端
+  const vbsPath = path.join(tmpDir, 'run-update.vbs');
+  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const vbs = [
+    'Set sh = CreateObject("WScript.Shell")',
+    `sh.Run "${powershell.replace(/"/g, '""')} -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File ""${ps1Path.replace(/"/g, '""')}""", 0, False`,
+  ].join('\r\n');
+  await fsp.writeFile(vbsPath, Buffer.from('\ufeff' + vbs, 'utf16le'));
 
   // 备份目录
   await fsp.mkdir(path.join(tmpDir, 'previous'), { recursive: true });
 
   const { spawn } = require('child_process');
-  const child = spawn('cmd.exe', ['/c', batPath], { detached: true, stdio: 'ignore', windowsHide: true });
+  const wscript = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
+  const child = fs.existsSync(wscript)
+    ? spawn(wscript, ['//B', '//Nologo', vbsPath], { detached: true, stdio: 'ignore', windowsHide: true })
+    : spawn(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1Path],
+      { detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
 
   // 记录更新日志待弹出
