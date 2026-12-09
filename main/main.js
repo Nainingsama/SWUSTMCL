@@ -710,16 +710,34 @@ app.whenReady().then(async () => {
         }
       } catch {}
       const ico = appIconPath();
+      // 只维护“属于自己”的快捷方式：已有安装器的快捷方式指向别的有效 exe 时不要覆盖，
+      // 否则运行仓库里的打包产物会把用户桌面快捷方式改到测试版。
+      const shortcutFlag = path.join(app.getPath('userData'), 'desktop-shortcut.flag');
+      let shouldWrite = false;
       try {
-        shell.writeShortcutLink(lnk, 'create', {
-          target: exe,
-          cwd: path.dirname(exe),
-          description: 'STMCL · Minecraft 启动器',
-          icon: fs.existsSync(ico) ? ico : exe,
-          iconIndex: 0,
-        });
-        log.info('已创建桌面快捷方式');
-        try { require('child_process').execFile('ie4uinit.exe', ['-show'], { windowsHide: true }, () => {}); } catch {}
+        if (!fs.existsSync(lnk)) {
+          shouldWrite = !fs.existsSync(shortcutFlag);
+        } else {
+          const current = shell.readShortcutLink(lnk);
+          const target = String((current && current.target) || '');
+          shouldWrite = !target || !fs.existsSync(target) || path.resolve(target) === path.resolve(exe);
+        }
+      } catch {
+        shouldWrite = true;
+      }
+      try {
+        if (shouldWrite) {
+          shell.writeShortcutLink(lnk, 'create', {
+            target: exe,
+            cwd: path.dirname(exe),
+            description: 'STMCL · Minecraft 启动器',
+            icon: fs.existsSync(ico) ? ico : exe,
+            iconIndex: 0,
+          });
+          log.info('已创建桌面快捷方式');
+          try { require('child_process').execFile('ie4uinit.exe', ['-show'], { windowsHide: true }, () => {}); } catch {}
+        }
+        if (!fs.existsSync(shortcutFlag)) fs.writeFileSync(shortcutFlag, new Date().toISOString(), 'utf8');
       } catch (e) { log.warn('创建桌面快捷方式失败：' + e.message); }
     }
   } catch {}
