@@ -586,6 +586,14 @@ app.on('open-url', (event, url) => {
 });
 
 app.whenReady().then(async () => {
+  // 上次已下载但未确认的更新：启动后直接恢复「确认更新」入口
+  try {
+    const cached = core.updater.cachedPrepared();
+    if (cached) {
+      bgUpdate = { status: 'ready', version: cached.version, percent: 100, message: '更新包已下载', asset: null };
+      log.info('发现已下载的更新包：v' + cached.version);
+    }
+  } catch {}
   // 清理上次未完成的整合包导入目录（标记文件存在 = 那次导入没有成功收尾）
   try {
     for (const d of core.dirs.all(settingsLib.all())) {

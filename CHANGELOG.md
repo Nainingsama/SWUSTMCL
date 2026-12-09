@@ -3,6 +3,16 @@
 本项目所有值得记录的变更都会写在这里，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.2.24] - 2026-12-10
+
+### 修复
+- 换装完成后清理 `staged` 里的 `.ready` 标记和兼容包自带的 `SWUSTMCL.exe`，避免安装目录残留重复主程序和隐藏文件
+- 启动时读取 `updates/prepared.json`，上次已下载但未确认的更新会立即恢复顶栏「确认更新」，不用再等下一次检查
+- `prepared.json` 与 `.ready` 标记必须匹配，损坏/中断的暂存目录不会被误用
+
+### 测试
+- 新增 `test/updater.test.js`：版本比较、更新域名白名单、zip 结构、已下载缓存恢复
+
 ## [1.2.23] - 2026-12-10
 
 ### 修复

@@ -56,10 +56,27 @@ function readPreparedCache() {
     const j = JSON.parse(fs.readFileSync(preparedFile(), 'utf8'));
     if (!j || typeof j !== 'object' || !j.stagedDir || !j.version) return null;
     if (!fs.existsSync(j.stagedDir)) return null;
+    let marker = '';
+    try { marker = fs.readFileSync(path.join(j.stagedDir, '.ready'), 'utf8').trim(); } catch {}
+    if (j.sha256 ? marker !== j.sha256 : !marker) return null;
     return j;
   } catch {
     return null;
   }
+}
+
+/** 启动时读取已经下载完成的更新包（只返回比当前版本新的）。 */
+function cachedPrepared() {
+  const cached = readPreparedCache();
+  if (!cached) return null;
+  if (compareVersion(cached.version, currentVersion()) <= 0) return null;
+  return {
+    version: cached.version,
+    name: cached.name || '',
+    size: Number(cached.size) || 0,
+    sha256: cached.sha256 || '',
+    notes: cached.notes || '',
+  };
 }
 
 function currentVersion() {
@@ -426,6 +443,9 @@ async function apply() {
     '  }',
     "  Copy-Item -Path (Join-Path $staged '*') -Destination $app -Recurse -Force",
     "  if (-not (Test-Path -LiteralPath (Join-Path $app 'STMCL.exe'))) { throw '新版本缺少 STMCL.exe' }",
+    // 清理自更新包自带的辅助文件，避免安装目录里残留重复 exe 和标记文件
+    "  Remove-Item -LiteralPath (Join-Path $app '.ready') -Force -ErrorAction SilentlyContinue",
+    "  Remove-Item -LiteralPath (Join-Path $app 'SWUSTMCL.exe') -Force -ErrorAction SilentlyContinue",
     '  Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue',
     "  Write-Log '更新完成，启动新版本'",
     "  Start-Process -FilePath (Join-Path $app 'STMCL.exe') -WorkingDirectory $app",
@@ -485,4 +505,4 @@ async function showChangelogIfUpdated(mainWindow, checkResult) {
   }
 }
 
-module.exports = { check, prepare, apply, install, compareVersion, sha256File: net.sha256File, isZip, explain, isAllowedUpdateUrl, UPDATE_BASE };
+module.exports = { check, prepare, apply, cachedPrepared, install, compareVersion, sha256File: net.sha256File, isZip, explain, isAllowedUpdateUrl, UPDATE_BASE };
