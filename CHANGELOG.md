@@ -3,6 +3,14 @@
 本项目所有值得记录的变更都会写在这里，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.2.23] - 2026-12-10
+
+### 修复
+- 更新准备阶段不再复用固定的 `updates/staged` 目录，改为每个版本独立的 `staged-<version>`，避免 Windows 上旧目录被占用时报 `ENOTEMPTY` / `EBUSY` 导致更新失败
+- 删除旧暂存目录增加重试，失败也不再影响本次更新
+- 解压完成后写入 `.ready` 标记，只复用完整解压的目录，避免使用上次中断留下的半成品
+- 更新失败弹窗不再显示 `Error invoking remote method ...` 这类内部前缀
+
 ## [1.2.22] - 2026-12-10
 
 ### 修复

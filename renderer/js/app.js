@@ -370,7 +370,9 @@
 
     /** 自动/手动更新失败：统一给皮肤站手动下载兜底 */
     showUpdateFailure(r, e) {
-      const msg = String((e && e.message) || e).replace(/^Error: /, '');
+      const msg = String((e && e.message) || e)
+        .replace(/^Error invoking remote method '[^']+': Error: /, '')
+        .replace(/^Error: /, '');
       const assetUrl = r.asset && r.asset.url;
       const manual = Array.isArray(r.manual) ? r.manual : [];
       const fallback = (manual.find((item) => item.kind === 'setup') || manual[0] || {}).url || assetUrl || r.htmlUrl;

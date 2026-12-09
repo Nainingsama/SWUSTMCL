@@ -250,7 +250,10 @@ async function prepare(asset, onProgress) {
   const name = String(asset.name || 'app-update.zip');
   const version = (name.match(/app-(.+)\.zip/i) || [])[1] || '';
   const tmpDir = updatesDir();
-  const updateDir = path.join(tmpDir, 'staged');
+  // 每个版本独立目录：避免更新时递归删除上一版 staged 被 Windows/杀毒软件锁住，
+  // 报 ENOTEMPTY 或 EBUSY。
+  const dirVersion = (version || 'latest').replace(/[^0-9A-Za-z._-]/g, '_');
+  const updateDir = path.join(tmpDir, 'staged-' + dirVersion);
   await fsp.mkdir(tmpDir, { recursive: true });
 
   // 已经下载过同一个包：直接复用（应用重启后也能从 prepared.json 恢复）
@@ -259,6 +262,10 @@ async function prepare(asset, onProgress) {
     if (cached.sha256 && sha256 && cached.sha256 !== sha256) continue;
     if (cached.version && version && cached.version !== version) continue;
     if (!fs.existsSync(cached.stagedDir)) continue;
+    // 必须看到完整解压标记，避免复用上次中断留下的半成品
+    let marker = '';
+    try { marker = fs.readFileSync(path.join(cached.stagedDir, '.ready'), 'utf8').trim(); } catch {}
+    if (sha256 ? marker !== sha256 : !marker) continue;
     prepared = { ...cached, stagedDir: cached.stagedDir || updateDir };
     report({ stage: 'ready', message: '更新包已下载', percent: 100 });
     return prepared;
@@ -334,7 +341,17 @@ async function prepare(asset, onProgress) {
 
   // ---------- 解压 ----------
   report({ stage: 'extract', message: '解压更新包', percent: 95 });
-  await fsp.rm(updateDir, { recursive: true, force: true });
+  // Windows 上杀毒/索引器可能在解压后短暂占用文件，给删除操作重试机会
+  await fsp.rm(updateDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
+  // 顺手清理其他版本的旧暂存目录；失败不影响本次更新
+  try {
+    for (const entry of await fsp.readdir(tmpDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^staged(?:-|$)/.test(entry.name)) continue;
+      const stale = path.join(tmpDir, entry.name);
+      if (path.resolve(stale) === path.resolve(updateDir)) continue;
+      await fsp.rm(stale, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    }
+  } catch {}
   await fsp.mkdir(updateDir, { recursive: true });
   const zip = new AdmZip(zipPath);
   for (const entry of zip.getEntries()) {
@@ -346,6 +363,8 @@ async function prepare(asset, onProgress) {
     await fsp.mkdir(path.dirname(dest), { recursive: true });
     await fsp.writeFile(dest, entry.getData());
   }
+  // 完整解压标记：下次只复用带正确标记的目录
+  try { await fsp.writeFile(path.join(updateDir, '.ready'), sha256 || 'ok', 'utf8'); } catch {}
 
   // ---------- 记录预下载结果，等用户确认后再换装 ----------
   report({ stage: 'ready', message: '更新包已下载', percent: 100 });
