@@ -1,0 +1,336 @@
+# =============================================================================
+# 照片主体色 / 整图主色调 —— 全量配置
+# 所有业务阈值、权重、K 值、采样上限、缩放尺寸都在这里，代码不写死。
+# 修改后无需改代码；也可用 CLI `--set a.b=value` 临时覆盖。
+# =============================================================================
+schema_version: 1
+
+preprocess:
+  # 长边缩放目标；只在图片更大时缩小，避免无意义放大小图
+  max_side: 768
+  # 长边目标区间：小图放大到 min_side，大图缩到 max_side（512～1024）
+  min_side: 512
+  upscale_small: true
+  # 可选轻度降噪（OpenCV fastNlMeans）
+  denoise: true
+  denoise_h: 3
+  denoise_h_color: 3
+  denoise_template_window: 7
+  denoise_search_window: 21
+  # 有 ICC 时尝试转到 sRGB；失败会记录 warning，不中断
+  convert_icc_to_srgb: true
+  min_dimension: 16
+  # RGB 三通道最大差 <= 该值视为灰度图
+  grayscale_max_channel_diff: 1
+  # 不透明像素低于该比例视为“几乎全透明”，直接报错
+  min_opaque_ratio: 0.01
+
+scene:
+  # 边框/四角背景估计
+  border_width_ratio: 0.04
+  corner_patch_ratio: 0.06
+  # 边框像素与中位背景色的 ΔE2000 <= 该值，视为“同一种背景”
+  uniform_deltae: 8.0
+  solid_min_uniformity: 0.82
+  solid_max_corner_std: 10.0
+  solid_max_border_std: 9.0
+  # 白底 / 纯色底判断里“白”的辅助条件（只用于诊断，不单独决定场景）
+  white_like_v_min: 0.88
+  white_like_s_max: 0.12
+
+  portrait:
+    skin:
+      # YCrCb 经典肤色范围
+      ycrcb_cr_min: 133
+      ycrcb_cr_max: 180
+      ycrcb_cb_min: 77
+      ycrcb_cb_max: 135
+      min_value: 35
+      # HSV 辅助范围（H 为 0-360；红色跨 0 度，故给两段）
+      hsv_h_max: 25
+      hsv_h_wrap_min: 335
+      hsv_s_min: 0.10
+      hsv_s_max: 0.82
+      open_kernel: 3
+      close_kernel: 5
+    min_skin_ratio: 0.004
+    max_skin_ratio: 0.45
+    min_largest_skin_ratio: 0.0025
+    # 最大肤色连通域应位于画面上半部、水平居中
+    face_center_y_max: 0.64
+    face_center_x_min: 0.25
+    face_center_x_max: 0.75
+    max_face_aspect: 2.4
+    # 人脸近似椭圆，连通域外接矩形填充度较高；散落肤色块通常更低
+    min_face_compactness: 0.52
+    # 可选：Haar 人脸级联。留空则自动查找 OpenCV 自带路径；找不到就只用肤色启发式
+    haar_cascade: ""
+    haar_scale_factor: 1.1
+    haar_min_neighbors: 5
+    haar_min_size_ratio: 0.06
+    # 可选：MediaPipe 人脸检测（需 pip install mediapipe）
+    use_mediapipe: false
+    mediapipe_model_selection: 1
+    mediapipe_min_detection_confidence: 0.5
+    # 无真实人脸时，肤色启发式置信度的组合系数
+    confidence:
+      face_base: 0.86
+      face_skin_bonus_max: 0.10
+      skin_base: 0.55
+      skin_ratio_bonus_max: 0.20
+      skin_ratio_reference: 0.02
+      center_bonus: 0.15
+      compactness_bonus: 0.10
+      max: 0.98
+
+  generic:
+    # 谱残差显著性的集中度：前 10% 像素占全部显著性能量的比例
+    saliency_top_quantile: 0.90
+    saliency_concentration_min: 0.24
+    center_contrast_min: 0.75
+    confidence:
+      base: 0.38
+      concentration_weight: 0.34
+      center_weight: 0.22
+      max: 0.90
+
+  transparent:
+    # 图片带 alpha 且边框几乎透明时，直接把 alpha 当主体 mask
+    border_opaque_max: 0.10
+    min_alpha_ratio: 0.02
+    max_alpha_ratio: 0.90
+    confidence: 0.95
+
+  landscape_confidence: 0.18
+
+  product_confidence:
+    base: 0.62
+    uniformity_weight: 0.28
+    white_bonus: 0.08
+    corner_std_penalty: 0.02
+    max: 0.97
+
+segmentation:
+  confidence:
+    area_weight: 0.25
+    border_leak_weight: 0.20
+    saliency_contrast_weight: 0.30
+    background_contrast_weight: 0.25
+    min_area_ratio: 0.05
+    max_area_ratio: 0.85
+    border_leak_max: 0.35
+    saliency_contrast_scale: 0.18
+    bg_contrast_scale: 25.0
+    border_width_ratio: 0.04
+
+  fallback_to_global_if_confidence_below: 0.30
+
+  # 可选分割后端；未安装时自动回退到启发式，不影响默认运行
+  optional:
+    enabled: false
+    backend: auto          # auto | rembg
+    rembg_model: u2net
+    min_area_ratio: 0.02
+    max_area_ratio: 0.90
+
+  solid:
+    # 与边框主背景的 Lab 欧氏距离（CIE76），比 ΔE2000 更适合做逐像素阈值
+    bg_deltae76: 10.0
+    candidate_min_ratio: 0.010
+    candidate_max_ratio: 0.90
+    open_kernel: 3
+    close_kernel: 9
+    keep_component_ratio: 0.20
+    use_saliency_boost: true
+    saliency_boost_quantile: 0.85
+
+  portrait:
+    grabcut_iterations: 3
+    border_bg_ratio: 0.045
+    # 肤色作为 probable foreground；膨胀后覆盖脖子/手
+    skin_probable_dilate: 11
+    # 躯干椭圆先验（归一化中心与半轴）
+    torso_center_y: 0.68
+    torso_axis_x: 0.30
+    torso_axis_y: 0.36
+    use_torso_prior: true
+    # 人脸框向下扩展为身体 probable foreground
+    face_expand_x: 0.15
+    face_expand_bottom: 0.55
+    saliency_probable_quantile: 0.80
+    definite_fg_erode: 3
+    # 人像分割面积不合法时回退通用分割
+    fallback_to_generic: true
+
+  generic:
+    grabcut_iterations: 4
+    saliency_threshold_quantile: 0.82
+    saliency_relaxed_quantile: 0.70
+    min_candidate_ratio: 0.008
+    max_candidate_ratio: 0.85
+    border_bg_ratio: 0.045
+    definite_bg_deltae76: 6.0
+    probable_bg_saliency_quantile: 0.45
+    definite_fg_saliency_quantile: 0.97
+    definite_fg_erode: 2
+    use_grabcut: true
+
+saliency:
+  max_side: 160
+  blur_sigma: 3.0
+  # 谱残差与中心先验融合权重（0 = 纯谱残差）
+  center_prior_weight: 0.18
+  robust_low_percentile: 1.0
+  robust_high_percentile: 99.0
+  # 场景路由的集中度/中心对比指标
+  center_fraction: 0.50
+  border_fraction: 0.10
+
+mask:
+  open_kernel: 5
+  close_kernel: 9
+  # 保留面积 >= 最大连通域 * 该比例的连通域
+  keep_component_ratio: 0.18
+  min_component_pixels: 24
+  fill_holes: true
+  # 只填面积占比小于该值的小洞，避免把人物手臂之间的背景填进来
+  max_hole_ratio: 0.03
+  # 边缘腐蚀 2-3 像素，去掉抗锯齿/羽化过渡带
+  erode_pixels: 3
+  min_area_ratio: 0.05
+  max_area_ratio: 0.85
+
+sampling:
+  method: grid            # grid | random
+  max_pixels: 40000
+  random_seed: 20240601
+  # 网格采样时在格子内做确定性抖动，减少规则纹理造成的偏差
+  random_jitter: false
+
+filters:
+  value_min: 0.06
+  value_max: 0.98
+  saturation:
+    mode: auto            # auto | on | off
+    # 主体像素饱和度中位数高于该值，才过滤低饱和灰白像素
+    median_sat_threshold: 0.22
+    low_sat_floor: 0.09
+  background:
+    enabled: true
+    # 与 mask 外中位背景色的 ΔE2000 小于该值则剔除
+    deltae_threshold: 10.0
+    max_samples: 20000
+    min_outside_ratio: 0.01
+    # 背景越不均匀，median 越不可信；低于该值只记 warning
+    uniformity_warn_below: 0.25
+  skin:
+    # 人像场景可选剔除肤色簇；默认关闭，因为衣服常与肤色接近
+    enabled: false
+  # 过滤后至少保留的像素数与比例
+  min_pixels: 300
+  min_ratio_of_samples: 0.02
+  # 过滤过狠时的渐进回退顺序
+  fallback:
+    relax_background: true
+    relax_saturation: true
+    relax_value: true
+    use_all_if_needed: true
+
+clustering:
+  k: 6
+  k_mode: fixed           # fixed | silhouette
+  k_min: 5
+  k_max: 8
+  random_state: 20240601  # 固定随机种子，保证可复现
+  n_init: 10
+  batch_size: 4096
+  max_iter: 200
+  tol: 0.0001
+  min_cluster_size: 24
+  auto_silhouette_samples: 4000
+
+scoring:
+  weights:
+    area: 0.44
+    saliency: 0.20
+    center: 0.18
+    background_contrast: 0.18
+    gray_penalty: 0.10
+  # 灰白惩罚按场景开关：商品本身可能是灰白色，不惩罚
+  gray_penalty_by_scene:
+    product: false
+    portrait: true
+    generic: true
+    global: false
+  background_contrast_scale: 25.0
+  gray_chroma_threshold: 8.0
+  gray_saturation_threshold: 0.08
+  # Top1 与 Top2 得分差小于 min_gap 时提示“主体色不明确”
+  min_gap: 0.025
+  gap_reference: 0.12
+  secondary_max: 2
+  merge_deltae: 3.0
+  # 主体色与背景 ΔE 过近时，置信度上限
+  background_close_confidence_cap: 0.35
+  confidence:
+    high: 0.68
+    medium: 0.40
+    max: 0.99
+    # 主体分割置信度对最终置信度的影响：conf = gap_conf * (w + (1-w)*seg_conf)
+    subject_segmentation_weight: 0.50
+
+global_tone:
+  max_side: 256
+  k: 5
+  random_state: 20240601
+  min_pixels: 500
+  max_pixels: 20000
+  # 降级为 global 时置信度上限与组合系数
+  confidence_cap: 0.45
+  confidence_base: 0.10
+  confidence_dominance_weight: 0.55
+  confidence_non_gray_bonus: 0.05
+  # 最大颜色簇占比低于该值时提示主色调不集中
+  low_dominance_warn_threshold: 0.30
+
+color:
+  warm_ranges:
+    - [0, 60]
+    - [300, 360]
+  cool_ranges:
+    - [90, 270]
+  # 色相落在温/冷边界附近的容差（度）
+  neutral_margin: 12
+  saturation_high: 0.55
+  saturation_low: 0.25
+  lightness_high: 0.72
+  lightness_low: 0.32
+  gray_label: "中性灰"
+  # 顺时针色相区间；start > end 表示跨 0 度
+  hue_families:
+    - {name: "红色系", start: 345, end: 15}
+    - {name: "橙色系", start: 15, end: 45}
+    - {name: "黄色系", start: 45, end: 70}
+    - {name: "黄绿色系", start: 70, end: 90}
+    - {name: "绿色系", start: 90, end: 150}
+    - {name: "青色系", start: 150, end: 200}
+    - {name: "蓝色系", start: 200, end: 250}
+    - {name: "紫色系", start: 250, end: 290}
+    - {name: "品红色系", start: 290, end: 345}
+
+diagnostics:
+  low_contrast_std: 1.5
+  all_black_mean: 2.0
+  all_white_mean: 253.0
+  include_diagnostics: true
+  max_cluster_rows: 12
+
+logging:
+  level: INFO
+  file: ""
+  format: "%(asctime)s %(levelname)s %(name)s: %(message)s"
+
+output:
+  batch_extensions: [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"]
+  pretty: true
+  debug_dir: ""
