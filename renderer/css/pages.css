@@ -221,8 +221,26 @@ body.theme-light .recent-row:hover { background: rgba(20, 30, 50, 0.06); }
 .save-group-head::after { content: ""; flex: 1; height: 1px; background: var(--card-border); }
 
 /* ------------------------------------------------------------ 设置 */
-.settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
-@media (max-width: 1240px) { .settings-grid { grid-template-columns: 1fr; } }
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)); /* 1fr 的最小尺寸是 min-content，长路径/分段控件会把右栏挤爆 */
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+.settings-grid > .col { min-width: 0; }
+.settings-grid > .col > .card { min-width: 0; }
+/* 小窗口下让右侧控件换行/收缩，而不是把整列顶出窗口 */
+.settings-grid .set-row { gap: 12px; }
+.settings-grid .set-row-ctl {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 52%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.settings-grid .set-row-ctl .seg { max-width: 100%; }
+@media (max-width: 1480px) { .settings-grid { grid-template-columns: 1fr; } }
 
 .java-row {
   display: flex;
