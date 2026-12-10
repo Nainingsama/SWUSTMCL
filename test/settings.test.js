@@ -1,0 +1,66 @@
+'use strict';
+/**
+ * 设置默认值：新安装默认开启版本隔离；旧配置里用户已保存的开关不被覆盖，
+ * 避免升级后已有实例的存档/模组目录突然变化。
+ */
+const Module = require('module');
+const fs = require('fs');
+const path = require('path');
+const { test, assert, summary } = require('./lib');
+
+const tmpRoot = fs.mkdtempSync(path.join(path.join(__dirname, '.tmp'), 'settings-'));
+let userData = path.join(tmpRoot, 'userdata');
+
+const electronStub = {
+  app: { getPath: (key) => (key === 'exe' ? path.join(tmpRoot, 'app') : userData), isPackaged: false },
+  safeStorage: { isEncryptionAvailable: () => true, encryptString: (s) => Buffer.from(s), decryptString: (b) => b.toString('utf8') },
+};
+const origLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (request === 'electron') return electronStub;
+  return origLoad.call(this, request, parent, isMain);
+};
+
+function loadSettings(config) {
+  userData = path.join(tmpRoot, 'userdata-' + Math.random().toString(36).slice(2));
+  fs.mkdirSync(userData, { recursive: true });
+  if (config) fs.writeFileSync(path.join(userData, 'swustmcl-config.json'), JSON.stringify(config));
+  const file = require.resolve('../main/core/settings');
+  delete require.cache[file];
+  const settings = require(file);
+  settings.init();
+  return settings;
+}
+
+async function run() {
+  console.log('—— 设置默认值');
+
+  await test('新配置默认开启版本隔离', () => {
+    const settings = loadSettings(null);
+    assert.equal(settings.all().isolateByDefault, true, '新安装默认隔离');
+  });
+
+  await test('旧配置保留用户已保存的隔离开关', () => {
+    const settings = loadSettings({ isolateByDefault: false, memory: 2048 });
+    assert.equal(settings.all().isolateByDefault, false, '不应覆盖已有配置');
+  });
+
+  await test('旧配置没有该字段时使用新默认值', () => {
+    const settings = loadSettings({ memory: 2048 });
+    assert.equal(settings.all().isolateByDefault, true, '缺省字段应使用新默认值');
+  });
+
+  await test('更新通道默认正式版，可切换到测试版', () => {
+    const settings = loadSettings(null);
+    assert.equal(settings.all().updateChannel, 'stable', '默认正式版');
+    settings.save({ updateChannel: 'beta' });
+    assert.equal(settings.all().updateChannel, 'beta', '保存后为测试版');
+  });
+
+  summary();
+}
+
+run().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

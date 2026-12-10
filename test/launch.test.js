@@ -29,7 +29,7 @@ Module._load = function (request, parent, isMain) {
 
 const settings = require('../main/core/settings');
 settings.init();
-settings.save({ mcDir: path.join(tmpRoot, 'game'), playerName: 'TestPlayer', memory: 2048, downloadThreads: 4, javaPath: '' });
+settings.save({ mcDir: path.join(tmpRoot, 'game'), playerName: 'TestPlayer', memory: 2048, downloadThreads: 4, javaPath: '', isolateByDefault: false });
 const launch = require('../main/core/launch');
 const dirsLib = require('../main/core/dirs');
 

@@ -899,7 +899,7 @@ function startUpdateWatch() {
   if (!app.isPackaged || !settingsLib.all().autoUpdateCheck) return;
   const run = async () => {
     try {
-      const r = await core.updater.check({ silent: true });
+      const r = await core.updater.check({ silent: true, channel: settingsLib.all().updateChannel });
       if (r.available && r.asset) {
         send('update:available', r);
         prepareUpdate(r.version, r.asset, r.notes).catch((e) => {
@@ -1112,6 +1112,9 @@ ipcMain.handle('settings:save', (_e, patch) => {
       }
       case 'loginMode':
         out.loginMode = value === 'msa' ? 'msa' : 'offline';
+        break;
+      case 'updateChannel':
+        out.updateChannel = value === 'beta' ? 'beta' : 'stable';
         break;
       case 'lastSeenVersion':
         out.lastSeenVersion = String(value || '').slice(0, 32);
@@ -2595,7 +2598,8 @@ ipcMain.handle('gpu:applyAll', async (_e, payload) => {
 
 // ---------- 启动器更新 ----------
 ipcMain.handle('update:check', async (_e, opts = {}) => {
-  const r = await core.updater.check(opts);
+  const channel = opts.channel || settingsLib.all().updateChannel || 'stable';
+  const r = await core.updater.check({ ...opts, channel });
   if (r.available) send('update:available', r);
   return r;
 });

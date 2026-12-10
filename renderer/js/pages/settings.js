@@ -461,6 +461,12 @@
     const autoCheck = h('button.switch' + (s.autoCheck ? '.on' : ''), { onclick: () => { autoCheck.classList.toggle('on'); set({ autoCheck: autoCheck.classList.contains('on') }); } });
     const autoFixInjectors = h('button.switch' + (s.autoFixInjectors !== false ? '.on' : ''), { onclick: () => { autoFixInjectors.classList.toggle('on'); set({ autoFixInjectors: autoFixInjectors.classList.contains('on') }); } });
     const autoUpdate = h('button.switch' + (s.autoUpdateCheck ? '.on' : ''), { onclick: () => { autoUpdate.classList.toggle('on'); set({ autoUpdateCheck: autoUpdate.classList.contains('on') }); } });
+    const updateChannel = h('select.select', {
+      onchange: (e) => set({ updateChannel: e.target.value === 'beta' ? 'beta' : 'stable' }),
+    },
+      h('option', { value: 'stable', selected: s.updateChannel !== 'beta' }, '正式版'),
+      h('option', { value: 'beta', selected: s.updateChannel === 'beta' }, '测试版'),
+    );
 
     const gpuStatus = h('span.badge.' + (s.gpuFallback ? 'badge-orange' : 'badge-green'), null, s.gpuFallback ? '兼容模式已启用' : '正常');
     const updateBtn = h('button.btn.btn-sm.pressable', { onclick: checkUpdateFlow }, '检查启动器更新');
@@ -500,7 +506,8 @@
         row('第三方软件兼容', '搜狗输入法的云组件会让启动器闪退；开启后启动时自动临时结束这些组件（不影响打字，可在搜狗设置里根治）', autoFixInjectors),
         row('显卡偏好', '把 javaw.exe 写入 Windows「按应用设置图形性能」；开启后每次启动启动器都会重新写入，注册表被驱动更新清掉也能恢复', gpuCell, true),
         row('新版本提醒', '后台每 5 分钟检查 Minecraft 新正式版，弹系统通知', autoCheck),
-        row('启动器更新', '检查 GitHub Release 增量更新包（体积 / SHA-256 / zip 结构三重校验）', h('div.row', null, updateBtn, autoUpdate)),
+        row('启动器更新', '从皮肤站检查更新（体积 / SHA-256 / zip 结构三重校验）', h('div.row', null, updateBtn, autoUpdate)),
+        row('更新通道', '正式版只接收稳定更新；测试版会提前收到新功能，可能不稳定', updateChannel),
         row('诊断日志', '导出启动器最近日志、崩溃记录和最近 20 个实例日志（zip，不含账号密码）', h('button.btn.btn-sm.pressable', { onclick: () => window.exportDiagnostics() }, '导出日志')),
         row('关于', `星启 STMCL v${(window.Store.state.version || '')} · MIT License`,
           h('button.btn.btn-ghost.btn-sm', { onclick: () => window.smcl.openUrl('https://github.com/Nainingsama/SWUSTMCL').catch(() => {}) }, 'GitHub')),

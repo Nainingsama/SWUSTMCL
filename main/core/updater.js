@@ -70,12 +70,15 @@ function cachedPrepared() {
   const cached = readPreparedCache();
   if (!cached) return null;
   if (compareVersion(cached.version, currentVersion()) <= 0) return null;
+  const desired = settingsLib.all().updateChannel === 'beta' ? 'beta' : 'stable';
+  if (cached.channel && cached.channel !== desired) return null;
   return {
     version: cached.version,
     name: cached.name || '',
     size: Number(cached.size) || 0,
     sha256: cached.sha256 || '',
     notes: cached.notes || '',
+    channel: cached.channel || desired,
   };
 }
 
@@ -150,7 +153,9 @@ async function fetchManifest(channel) {
     throw new Error('无法连接皮肤站更新服务器：' + (e && e.message ? e.message : '网络错误'));
   }
   if (!response.ok) {
-    if (response.status === 404) throw new Error('皮肤站还没有发布启动器版本');
+    if (response.status === 404) {
+      throw new Error(channel === 'beta' ? '测试版通道暂未发布启动器版本' : '稳定版通道暂未发布启动器版本');
+    }
     throw new Error(`皮肤站更新接口返回 HTTP ${response.status}`);
   }
   let json;
@@ -210,6 +215,7 @@ async function check(opts = {}) {
       sha256,
       url: resolveAssetUrl(appAsset.url),
       notes: String(manifest.notes || ''),
+      channel,
     };
   }
   return {
@@ -283,7 +289,11 @@ async function prepare(asset, onProgress) {
     let marker = '';
     try { marker = fs.readFileSync(path.join(cached.stagedDir, '.ready'), 'utf8').trim(); } catch {}
     if (sha256 ? marker !== sha256 : !marker) continue;
-    prepared = { ...cached, stagedDir: cached.stagedDir || updateDir };
+    prepared = {
+      ...cached,
+      stagedDir: cached.stagedDir || updateDir,
+      channel: asset.channel === 'beta' ? 'beta' : 'stable',
+    };
     report({ stage: 'ready', message: '更新包已下载', percent: 100 });
     return prepared;
   }
@@ -391,6 +401,7 @@ async function prepare(asset, onProgress) {
     size,
     sha256,
     notes: String(asset.notes || ''),
+    channel: asset.channel === 'beta' ? 'beta' : 'stable',
     stagedDir: updateDir,
     preparedAt: new Date().toISOString(),
   };

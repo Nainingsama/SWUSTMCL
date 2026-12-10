@@ -43,11 +43,12 @@ const DEFAULTS = {
   resolution: { enabled: false, width: 925, height: 530 },
   autoCheck: true, // 每 5 分钟后台检查新正式版
   autoUpdateCheck: true, // 检查启动器自身更新
+  updateChannel: 'stable', // stable = 正式版 | beta = 测试版（设置页可切换）
   gpuFallback: false, // GPU 进程崩溃后的兼容模式标记
   autoHideOnGame: true, // 启动游戏后隐藏到托盘，所有游戏退出后自动恢复
   autoFixInjectors: true, // 自动结束搜狗等输入法的注入型附加组件（防启动闪退）
-  isolateByDefault: false,
-  autoDownloadJava: true, // 启动时缺对应版本 Java 自动下载运行时 // 版本隔离：所有实例的 gameDir 默认指向各自实例目录
+  isolateByDefault: true, // 版本隔离：新安装默认每个实例的 gameDir 指向各自目录
+  autoDownloadJava: true, // 启动时缺对应版本 Java 自动下载运行时
   theme: 'dark', // dark | light
   accent: 'brand', // brand = 固定校徽蓝 | wallpaper = 跟随壁纸取色
   wallpaper: {
