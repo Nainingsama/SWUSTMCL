@@ -192,11 +192,65 @@ function sample(name) {
   }
 }
 
+// 主题取色磁盘缓存：启动时直接读结果，避免每次解码 2.5MB 预设图并重跑聚类。
+const THEME_CACHE_VERSION = 2;
+let themeDiskCache = null;
+let themeWriteTimer = null;
+
+function themeCacheFile() {
+  return path.join(app.getPath('userData'), 'wallpaper-theme-cache.json');
+}
+
+function loadThemeDiskCache() {
+  if (themeDiskCache) return themeDiskCache;
+  try {
+    const data = JSON.parse(fs.readFileSync(themeCacheFile(), 'utf8'));
+    themeDiskCache = data && data.v === THEME_CACHE_VERSION && data.items && typeof data.items === 'object'
+      ? data
+      : { v: THEME_CACHE_VERSION, items: {} };
+  } catch {
+    themeDiskCache = { v: THEME_CACHE_VERSION, items: {} };
+  }
+  return themeDiskCache;
+}
+
+function fileStamp(file) {
+  try {
+    const st = fs.statSync(file);
+    return `${st.size}:${Math.floor(st.mtimeMs)}`;
+  } catch {
+    return '';
+  }
+}
+
+function scheduleThemeCacheWrite() {
+  if (themeWriteTimer) clearTimeout(themeWriteTimer);
+  themeWriteTimer = setTimeout(() => {
+    themeWriteTimer = null;
+    try {
+      const cache = loadThemeDiskCache();
+      const keys = Object.keys(cache.items);
+      if (keys.length > 80) {
+        for (const key of keys.slice(0, keys.length - 80)) delete cache.items[key];
+      }
+      fs.promises.mkdir(path.dirname(themeCacheFile()), { recursive: true })
+        .then(() => fs.promises.writeFile(themeCacheFile(), JSON.stringify(cache), 'utf8'))
+        .catch(() => {});
+    } catch {}
+  }, 200);
+}
+
 /**
  * 生成整套主题色。深色界面用更高明度保证对比度。
  * sampled=false 表示取色失败（含纯灰图），h/s 用校徽蓝的色相。
  */
 function theme(name) {
+  const file = resolveFile(name);
+  const cacheKey = file ? `${String(name || '')}|${fileStamp(file)}` : '';
+  if (cacheKey) {
+    const cached = loadThemeDiskCache().items[cacheKey];
+    if (cached) return { ...cached, cached: true };
+  }
   const analysis = sample(name);
   const base = analysis && analysis.sampled && analysis.hue != null ? analysis : null;
   const h = base ? base.hue : 214;
@@ -208,7 +262,7 @@ function theme(name) {
   const darkBase2 = hslToHex(h, s, 0.73);
   const lightBase = hslToHex(h, s, 0.42);
   const lightBase2 = hslToHex(h, s, 0.53);
-  return {
+  const result = {
     sampled: Boolean(base),
     lum,
     hue: Math.round(h),
@@ -223,6 +277,11 @@ function theme(name) {
     dark: { base: darkBase, base2: darkBase2, soft: rgbaOf(darkBase, 0.18) },
     light: { base: lightBase, base2: lightBase2, soft: rgbaOf(lightBase, 0.13) },
   };
+  if (cacheKey) {
+    loadThemeDiskCache().items[cacheKey] = { ...result, cached: false };
+    scheduleThemeCacheWrite();
+  }
+  return result;
 }
 
 // ------------------------------------------------------------------ 协议

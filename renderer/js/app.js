@@ -176,19 +176,9 @@
         if (mainEl) mainEl.scrollTop = 0;
       };
 
-      // 快速点回当前页：取消待切换目标，立即恢复当前页
-      if (view === this.current) { switchNow(); return; }
-
-      if (prev && !document.body.classList.contains('reduce-motion')) {
-        prev.classList.add('leaving');
-        navTimer = setTimeout(() => {
-          navTimer = null;
-          prev.classList.remove('leaving');
-          switchNow();
-        }, 140);
-      } else {
-        switchNow();
-      }
+      // 立即切页：旧版会等 140ms 退出动画，快速连点会明显发顿。
+      // 页面本身已有 viewIn 淡入动画，不需要再等待退出定时器。
+      switchNow();
     },
 
     /** 域切换后重绘当前页，并让其它页面失效，下次进入时按新域重新渲染 */
@@ -220,6 +210,7 @@
       try {
         const list = await window.smcl.installed();
         window.Store.set({ installed: list });
+        try { localStorage.setItem('swustmcl.installed.cache', JSON.stringify(list)); } catch {}
         // 体积后台补齐（30 秒节流，避免频繁全盘扫描）
         if (!window.__sizesAt || Date.now() - window.__sizesAt > 30000) {
           window.__sizesAt = Date.now();
@@ -469,6 +460,14 @@
       taskMap: state.taskMap || {},
       cfReady: state.cfReady || false,
     });
+
+    // 实例列表冷启动缓存：先渲染上次结果，后台扫描完成后再刷新，避免首页版本下拉空白/等待磁盘。
+    try {
+      const cachedInstalled = JSON.parse(localStorage.getItem('swustmcl.installed.cache') || '[]');
+      if (Array.isArray(cachedInstalled) && cachedInstalled.length) {
+        window.Store.set({ installed: cachedInstalled });
+      }
+    } catch {}
 
     // 主题先行，避免闪白。Theme 会按当前实际壁纸（含内置预设）异步取色。
     window.Theme.applyAll(state.settings, null);

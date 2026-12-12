@@ -6,6 +6,8 @@
   const { h, fmtSize } = window.Dom;
   let rootEl = null;
   let themeUnsub = null;
+  let justRendered = false;
+  let renderedRev = null;
 
   const set = (patch) => window.smcl.save(patch).then((s) => window.Store.set({ settings: s })).catch((e) => window.Toast.error(e.message.replace(/^Error: /, '')));
 
@@ -14,7 +16,9 @@
     if (themeUnsub) { themeUnsub(); themeUnsub = null; }
     window.Dom.clear(root);
     const s = window.Store.get('settings') || {};
+    renderedRev = Number.isFinite(s.rev) ? s.rev : null;
 
+    justRendered = true;
     root.append(h('div.settings-grid', null,
       h('div.col', { style: { gap: '16px' } },
         launchCard(s),
@@ -600,7 +604,15 @@
         setTimeout(() => el.classList.remove('cf-flash'), 1600);
       }, 260);
     },
-    onShow() { renderAll(); },
+    onShow() {
+      // 首次进入时 app.js 已调用 render，避免同一帧重复构建整页
+      if (justRendered) { justRendered = false; return; }
+      // 设置没变就复用已渲染的 DOM；从其它页面改过设置（rev 变化）才重建
+      const s = window.Store.get('settings') || {};
+      const rev = Number.isFinite(s.rev) ? s.rev : null;
+      if (rev != null && rev === renderedRev) return;
+      renderAll();
+    },
     onSettingsChanged() { if (rootEl && window.Store.get('view') === 'settings') renderAll(); },
   };
 })();

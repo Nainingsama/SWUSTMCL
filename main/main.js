@@ -654,7 +654,8 @@ app.whenReady().then(async () => {
   } catch (e) {
     log.warn('游戏目录初始化失败：' + e.message);
   }
-  migrateBuiltinWallpaperDupes();
+  // 内置图查重要读 3 张大图并做 SHA-256，不必卡在窗口出现前；窗口首帧后再做。
+  setTimeout(migrateBuiltinWallpaperDupes, 1200);
   // 壁纸模式迁移：补默认值；旧 image 视作夜间壁纸
   try {
     const wp0 = settingsLib.all().wallpaper || {};
@@ -676,6 +677,8 @@ app.whenReady().then(async () => {
     }
   } catch {}
   // 首次运行：在桌面创建快捷方式（便携版/安装版都适用）
+  // 放到窗口首帧之后再扫描桌面/开始菜单，避免阻塞启动。
+  setTimeout(() => {
   try {
     if (app.isPackaged) {
       const exe = process.execPath;
@@ -749,6 +752,7 @@ app.whenReady().then(async () => {
       } catch (e) { log.warn('创建桌面快捷方式失败：' + e.message); }
     }
   } catch {}
+  }, 900);
 
   createWindow();
   const initialInvite = protocolUrlFromArgs(process.argv);
