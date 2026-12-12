@@ -67,10 +67,11 @@
     let removeTimer = null;
     const closeBtn = h('button.iconbtn', { title: '关闭', hidden: true }, '×');
     const collapseBtn = h('button.iconbtn', { title: '收起/展开', style: { fontSize: '16px' } }, '−');
+    const backgroundBtn = h('button.btn.btn-ghost.btn-xs', { title: '转入后台下载，安装继续' }, '后台下载');
     const card = h('div.task-card.pack-task-card', null,
       h('div.row', { style: { gap: '6px' } },
         h('div.task-title.grow', null, h('span.task-ico', null, '⬇'), title, pct),
-        h('div.pack-task-actions', null, collapseBtn, closeBtn),
+        h('div.pack-task-actions', null, backgroundBtn, collapseBtn, closeBtn),
       ),
       body,
     );
@@ -85,6 +86,12 @@
       card.classList.toggle('collapsed', value);
       collapseBtn.textContent = value ? '+' : '−';
       collapseBtn.title = value ? '展开安装进度' : '收起安装进度（后台继续）';
+      backgroundBtn.hidden = value;
+    };
+    backgroundBtn.onclick = (e) => {
+      e.stopPropagation();
+      setCollapsed(true);
+      window.Toast.info('已转入后台下载，完成后会提示');
     };
     collapseBtn.onclick = (e) => {
       e.stopPropagation();
@@ -102,7 +109,11 @@
       if (p.stage === 'upload') {
         setPercent(p.total ? Math.round(((p.uploaded || 0) / p.total) * 100) : 60);
       } else if (p.stage === 'files') {
-        setPercent(p.total ? Math.round(((p.done || 0) / p.total) * 100) : 60);
+        if (p.totalBytes) {
+          setPercent(Math.round(((p.bytes || 0) / p.totalBytes) * 100));
+        } else {
+          setPercent(p.total ? Math.round(((p.done || 0) / p.total) * 100) : 60);
+        }
       } else if (p.percent) {
         setPercent(Math.max(2, Number(p.percent) || 2));
       } else {
@@ -203,6 +214,17 @@
   }
 
   /**
+   * 同一整合包可能留下多个实例（改名/更新后），以最高已安装版本为准。
+   */
+  function currentInstalled(installed) {
+    return installed.slice().sort((a, b) => {
+      const version = (Number(b.version) || 0) - (Number(a.version) || 0);
+      if (version) return version;
+      return (b.active ? 1 : 0) - (a.active ? 1 : 0);
+    })[0] || null;
+  }
+
+  /**
    * 处理服务器整合包，并返回用于启动的实例。
    * @returns {Promise<{id:string,dir:string}|null>}
    */
@@ -212,13 +234,11 @@
     if (!domain || domain.personal || !pack || !pack.id) return { id: srv.instanceId, dir: srv.dir || '' };
     const policy = pack.policy === 'required' ? 'required' : 'optional';
     const installed = (await installedPacks()).filter((item) => item.packId === pack.id);
-    const current = installed.find((item) => item.active)
-      || installed.sort((a, b) => b.version - a.version)[0]
-      || null;
+    const current = currentInstalled(installed);
 
     if (policy === 'required') {
       const latest = Number(pack.latestVersion) || 0;
-      if (current && current.active && current.version === latest) {
+      if (current && (Number(current.version) || 0) >= latest) {
         return { id: current.id, dir: current.dir };
       }
       const ok = await confirmInstall(pack, Boolean(current), current);
@@ -259,16 +279,14 @@
     const pack = srv && srv.pack;
     if (!pack || !pack.id) return { pack: null, installed: [], current: null, latest: 0, upToDate: false };
     const installed = (await installedPacks()).filter((item) => item.packId === pack.id);
-    const current = installed.find((item) => item.active)
-      || installed.sort((a, b) => b.version - a.version)[0]
-      || null;
+    const current = currentInstalled(installed);
     const latest = Number(pack.latestVersion) || 0;
     return {
       pack,
       installed,
       current,
       latest,
-      upToDate: Boolean(current && current.active && current.version === latest),
+      upToDate: Boolean(current && (Number(current.version) || 0) >= latest),
     };
   }
 

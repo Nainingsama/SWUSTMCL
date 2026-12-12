@@ -28,6 +28,14 @@ const MAX_FILES = 50_000;
 const MAX_FILE = 2 * 1024 * 1024 * 1024;
 const MAX_TOTAL = 20 * 1024 * 1024 * 1024;
 
+function formatBytes(value) {
+  const bytes = Math.max(0, Number(value) || 0);
+  if (bytes >= 1024 ** 3) return (bytes / 1024 ** 3).toFixed(2) + ' GB';
+  if (bytes >= 1024 ** 2) return (bytes / 1024 ** 2).toFixed(1) + ' MB';
+  if (bytes >= 1024) return Math.round(bytes / 1024) + ' KB';
+  return Math.round(bytes) + ' B';
+}
+
 const SKIP_DIRS = new Set([
   'logs', 'crash-reports', 'saves', 'screenshots', 'backups', 'downloads',
   'natives', '.git', '.mixin.out', 'pcl', '.cache', 'cache',
@@ -465,15 +473,22 @@ async function applyExtendedAeCompat(instanceDir, files) {
 async function syncPackFiles(domain, pack, instanceDir, oldMarker, onProgress) {
   const files = Array.isArray(pack.files) ? pack.files : [];
   const hasEae17 = files.some((f) => String(f.path || '').toLowerCase() === EAE17_JAR);
-  let done = 0;
-  let bytes = 0;
   const totalBytes = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
+  let done = 0;
+  let doneBytes = 0;
+  const partial = new Map();
+  const loaded = () => Math.min(totalBytes, doneBytes + [...partial.values()].reduce((a, b) => a + b, 0));
   const report = () => {
     if (onProgress) onProgress({
-      stage: 'files', message: `同步整合包文件 ${done}/${files.length}`,
-      done, total: files.length, bytes, totalBytes,
+      stage: 'files',
+      message: `同步整合包文件 ${formatBytes(loaded())} / ${formatBytes(totalBytes)}`,
+      done,
+      total: files.length,
+      bytes: loaded(),
+      totalBytes,
     });
   };
+  report();
   await net.pool(files, 4, async (entry) => {
     const relative = String(entry.path || '');
     const dest = safe.safeJoin(instanceDir, relative);
@@ -483,6 +498,7 @@ async function syncPackFiles(domain, pack, instanceDir, oldMarker, onProgress) {
     if (hasEae17 && relative === EAE_CONFIG) {
       const current = await fsp.readFile(dest, 'utf8').catch(() => '');
       if (current.includes(EAE_COMPAT_MARK)) {
+        doneBytes += size;
         done += 1;
         report();
         return;
@@ -503,9 +519,14 @@ async function syncPackFiles(domain, pack, instanceDir, oldMarker, onProgress) {
         expectedSha256: hash,
         retries: 2,
         timeout: 60000,
-        onBytes: (n) => { bytes += n; },
+        onBytes: (n) => {
+          partial.set(relative, Math.min(size, (partial.get(relative) || 0) + n));
+          report();
+        },
       });
     }
+    partial.delete(relative);
+    doneBytes += size;
     done += 1;
     report();
   });

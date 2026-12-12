@@ -1,24 +1,24 @@
 {
-  "version": "1.2.28",
-  "notes": "1.2.28：修复小屏设置页右栏溢出；修复必装整合包 ExtendedAE 1.4.17 配置崩溃；安装进度改为右下角可收起任务卡；启动器加入取色/实例列表缓存并恢复硬件加速。",
+  "version": "1.2.29",
+  "notes": "1.2.29：修复整合包改名后已安装仍显示「下载」；下载进度改为按文件总大小计算；安装任务卡新增「后台下载」按钮。",
   "assets": [
     {
-      "name": "app-1.2.28.zip",
-      "size": 209317270,
-      "sha256": "c219f75b3b211731a3d98cadb603c4e70f58462308acf26f4c481868fda0cb0d",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.28/app-1.2.28.zip"
+      "name": "app-1.2.29.zip",
+      "size": 209318540,
+      "sha256": "9c2669183fcc5f301a915bd76ca33b34794375e6afae904c70a2c42632ed956d",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.29/app-1.2.29.zip"
     },
     {
-      "name": "STMCL-1.2.28-win-x64.zip",
-      "size": 124852258,
-      "sha256": "388eb2200723bb172b794515800950520baf18b389e9f8d5831a929c4492a10e",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.28/STMCL-1.2.28-win-x64.zip"
+      "name": "STMCL-1.2.29-win-x64.zip",
+      "size": 124853407,
+      "sha256": "b672e5fc5429d8eaa8dc6cf66bcf638844b03f13773a38242a10b8924ce9f1a7",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.29/STMCL-1.2.29-win-x64.zip"
     },
     {
-      "name": "STMCL-1.2.28-Setup-x64.exe",
-      "size": 94421591,
-      "sha256": "5d7580f76f9607ae31f7c0d69e1e89bfce77d2afb482dd9e80a993d5bf6e0ab0",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.28/STMCL-1.2.28-Setup-x64.exe"
+      "name": "STMCL-1.2.29-Setup-x64.exe",
+      "size": 94502559,
+      "sha256": "6039bcacb31f3d7e02353a9bd658ae2574122efc2687708df71fb059add2ec03",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.29/STMCL-1.2.29-Setup-x64.exe"
     }
   ]
 }
