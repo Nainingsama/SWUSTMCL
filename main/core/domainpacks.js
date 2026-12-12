@@ -430,8 +430,41 @@ function uniqueInstanceId(mcDir, base) {
   return `${name}-${Date.now()}`;
 }
 
+const EAE17_JAR = 'mods/extendedae-1.20-1.4.17-forge.jar';
+const EAE_CONFIG = 'config/expatternprovider-common.toml';
+const EAE_COMPAT_MARK = 'swustmcl-compat: ExtendedAE 1.4.17';
+
+/** 修复 ExtendedAE 1.4.17 在 assembler_matrix_max_size=16 时的配置加载崩溃。 */
+async function applyExtendedAeCompat(instanceDir, files) {
+  const list = Array.isArray(files) ? files : [];
+  const hasJar = list.some((f) => String(f.path || '').toLowerCase() === EAE17_JAR);
+  if (!hasJar) return false;
+  const configPath = path.join(instanceDir, EAE_CONFIG);
+  let text;
+  try {
+    text = await fsp.readFile(configPath, 'utf8');
+  } catch {
+    return false;
+  }
+  const capped = text.replace(/assembler_matrix_max_size\s*=\s*16/g, 'assembler_matrix_max_size = 15');
+  if (capped === text && text.includes(EAE_COMPAT_MARK)) return false;
+  const next = capped.includes(EAE_COMPAT_MARK)
+    ? capped
+    : `# ${EAE_COMPAT_MARK} caps assembler_matrix_max_size from 16 to 15 to avoid config-load crash.
+` + capped;
+  try {
+    await fsp.writeFile(configPath, next, 'utf8');
+    log.info('已应用 ExtendedAE 1.4.17 配置兼容修复：assembler_matrix_max_size → 15');
+    return true;
+  } catch (e) {
+    log.warn('应用 ExtendedAE 配置兼容修复失败：' + e.message);
+    return false;
+  }
+}
+
 async function syncPackFiles(domain, pack, instanceDir, oldMarker, onProgress) {
   const files = Array.isArray(pack.files) ? pack.files : [];
+  const hasEae17 = files.some((f) => String(f.path || '').toLowerCase() === EAE17_JAR);
   let done = 0;
   let bytes = 0;
   const totalBytes = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
@@ -446,6 +479,15 @@ async function syncPackFiles(domain, pack, instanceDir, oldMarker, onProgress) {
     const dest = safe.safeJoin(instanceDir, relative);
     const hash = String(entry.hash || '').toLowerCase();
     const size = Number(entry.size) || 0;
+    // 已打过兼容补丁的 ExtendedAE 配置不再被服务端旧 hash 覆盖。
+    if (hasEae17 && relative === EAE_CONFIG) {
+      const current = await fsp.readFile(dest, 'utf8').catch(() => '');
+      if (current.includes(EAE_COMPAT_MARK)) {
+        done += 1;
+        report();
+        return;
+      }
+    }
     let need = true;
     try {
       const stat = await fsp.stat(dest);
@@ -510,6 +552,7 @@ async function installPack({ domainId, packId, serverId, mcDir, instanceId, onPr
   await fsp.mkdir(instanceDir, { recursive: true });
   if (onProgress) onProgress({ stage: 'files', message: '正在同步整合包文件…', done: 0, total: (pack.files || []).length });
   await syncPackFiles(domain, pack, instanceDir, oldMarker, onProgress);
+  await applyExtendedAeCompat(instanceDir, pack.files);
   const installedVersion = Number(pack.version && pack.version.version) || Number(pack.latestVersion) || 0;
   const packs = markerPacks(oldMarker).filter(
     (entry) => !(entry.domainId === domain.id && entry.serverId === (pack.serverId || serverId))
@@ -557,11 +600,18 @@ async function installVanilla({ mcVersion, onProgress }) {
 }
 
 
+/** 供启动前调用：从实例 marker 判断是否需要应用 ExtendedAE 兼容修复。 */
+async function applyPackCompat(instanceDir) {
+  const marker = readMarker(instanceDir);
+  return applyExtendedAeCompat(instanceDir, marker && marker.files);
+}
+
 module.exports = {
   scanInstance,
   publish,
   installPack,
   installVanilla,
+  applyPackCompat,
   fetchPack,
   publishToken,
   setPublishToken,

@@ -1364,6 +1364,12 @@ async function launchGame(payload, signal) {
     }
   }
   const meta = core.versions.loadVersionJson(dir, id);
+  // 兼容修复：ExtendedAE 1.4.17 + assembler_matrix_max_size=16 会导致配置事件失败
+  try {
+    await core.domainpacks.applyPackCompat(core.versions.instanceDir(dir || settingsLib.ensureGameDir(), id));
+  } catch (e) {
+    log.warn('应用整合包兼容修复失败（不阻塞启动）：' + (e && e.message ? e.message : e));
+  }
   let packMinJava = 0;
   try {
     const marker = core.domainpacks.readMarker(core.versions.instanceDir(dir || settingsLib.ensureGameDir(), id));

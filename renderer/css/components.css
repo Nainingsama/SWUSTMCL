@@ -464,6 +464,22 @@ body.theme-light .task-card { background: rgba(250, 251, 255, 0.97); }
 .task-meta { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-dim); margin-top: 6px; min-height: 16px; }
 .task-card.done { border-color: #3dd68c88; }
 .task-card.fail { border-color: #ff636988; }
+/* 整合包安装进度：右下角任务卡，不遮挡界面，可收起继续后台安装 */
+.pack-task-card {
+  right: 18px;
+  bottom: 52px;
+  z-index: 65;
+  width: 360px;
+  max-width: calc(100vw - 36px);
+}
+.pack-task-card.collapsed { width: 280px; padding: 10px 12px; }
+.pack-task-card.collapsed .pack-task-body { display: none; }
+.pack-task-card .task-title { margin-bottom: 0; }
+.pack-task-body { margin-top: 10px; }
+.pack-task-pct { margin-left: 6px; color: var(--text-dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pack-task-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }
+.pack-task-actions .iconbtn[hidden] { display: none; }
+.pack-task-card.fail .pack-task-pct { color: #ff8d92; }
 
 /* 浅色主题：徽章与状态色加深保证可读 */
 body.theme-light .badge-green { background: rgba(24, 140, 80, 0.16) !important; color: #14714a !important; }

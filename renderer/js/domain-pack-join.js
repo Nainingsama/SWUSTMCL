@@ -55,36 +55,83 @@
     return list.find((inst) => loader && inst.loader === loader) || list[0];
   }
 
-  function progressModal(title) {
+  function progressTask(title) {
     const text = h('div.faint', { style: { minHeight: '22px', lineHeight: '1.7' } }, '准备中…');
+    const pct = h('span.pack-task-pct', null, '0%');
     const bar = h('div.progress-bar', { style: { width: '0%' } });
-    const modal = window.Modal.open({
-      title,
-      dismissible: false,
-      body: (el) => el.append(text, h('div.progress', { style: { marginTop: '10px' } }, bar)),
-    });
-    const unsub = window.smcl.onDomainPackProgress((p) => {
+    const body = h('div.pack-task-body', null,
+      text,
+      h('div.progress', { style: { marginTop: '10px' } }, bar),
+    );
+    let unsub = null;
+    let removeTimer = null;
+    const closeBtn = h('button.iconbtn', { title: '关闭', hidden: true }, '×');
+    const collapseBtn = h('button.iconbtn', { title: '收起/展开', style: { fontSize: '16px' } }, '−');
+    const card = h('div.task-card.pack-task-card', null,
+      h('div.row', { style: { gap: '6px' } },
+        h('div.task-title.grow', null, h('span.task-ico', null, '⬇'), title, pct),
+        h('div.pack-task-actions', null, collapseBtn, closeBtn),
+      ),
+      body,
+    );
+    document.body.append(card);
+
+    const setPercent = (value) => {
+      const n = Math.max(0, Math.min(100, Number(value) || 0));
+      bar.style.width = n + '%';
+      pct.textContent = Math.round(n) + '%';
+    };
+    const setCollapsed = (value) => {
+      card.classList.toggle('collapsed', value);
+      collapseBtn.textContent = value ? '+' : '−';
+      collapseBtn.title = value ? '展开安装进度' : '收起安装进度（后台继续）';
+    };
+    collapseBtn.onclick = (e) => {
+      e.stopPropagation();
+      setCollapsed(!card.classList.contains('collapsed'));
+    };
+    closeBtn.onclick = (e) => {
+      e.stopPropagation();
+      if (unsub) unsub();
+      card.remove();
+    };
+
+    unsub = window.smcl.onDomainPackProgress((p) => {
       if (!p) return;
       text.textContent = p.message || '处理中…';
       if (p.stage === 'upload') {
-        bar.style.width = p.total ? Math.min(100, Math.round(((p.uploaded || 0) / p.total) * 100)) + '%' : '60%';
+        setPercent(p.total ? Math.round(((p.uploaded || 0) / p.total) * 100) : 60);
       } else if (p.stage === 'files') {
-        bar.style.width = p.total ? Math.min(100, Math.round(((p.done || 0) / p.total) * 100)) + '%' : '60%';
+        setPercent(p.total ? Math.round(((p.done || 0) / p.total) * 100) : 60);
       } else if (p.percent) {
-        bar.style.width = Math.max(2, Number(p.percent) || 2) + '%';
+        setPercent(Math.max(2, Number(p.percent) || 2));
       } else {
-        bar.style.width = '30%';
+        setPercent(30);
       }
     });
     return {
       set(message) { text.textContent = message; },
-      close() { unsub(); modal.close(true); },
-      fail(message) { unsub(); modal.close(false); window.Toast.error(message); },
+      close() {
+        if (unsub) { unsub(); unsub = null; }
+        setPercent(100);
+        text.textContent = '整合包已就绪';
+        card.classList.add('done');
+        if (removeTimer) clearTimeout(removeTimer);
+        removeTimer = setTimeout(() => card.remove(), 2500);
+      },
+      fail(message) {
+        if (unsub) { unsub(); unsub = null; }
+        text.textContent = message;
+        card.classList.add('fail');
+        pct.textContent = '失败';
+        closeBtn.hidden = false;
+        setCollapsed(false);
+      },
     };
   }
 
   async function runInstall(payload, title) {
-    const progress = progressModal(title);
+    const progress = progressTask(title);
     try {
       const result = await window.smcl.domainPackInstall(payload);
       progress.close();
