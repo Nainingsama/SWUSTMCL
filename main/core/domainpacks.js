@@ -38,10 +38,10 @@ function formatBytes(value) {
 
 const SKIP_DIRS = new Set([
   'logs', 'crash-reports', 'saves', 'screenshots', 'backups', 'downloads',
-  'natives', '.git', '.mixin.out', 'pcl', '.cache', 'cache',
+  'natives', '.git', '.mixin.out', 'pcl', '.cache', 'cache', 'debug', 'dumps', 'processedmods',
 ]);
 const SKIP_FILES = new Set([
-  'options.txt', 'servers.dat', 'usercache.json', 'launcher_profiles.json',
+  'options.txt', 'optionsof.txt', 'optionsshaders.txt', 'usercache.json', 'launcher_profiles.json',
   'swustmcl-instance.json', MARKER,
 ]);
 
@@ -161,7 +161,9 @@ async function collectFiles(instanceDir, instanceId) {
         continue;
       }
       if (!entry.isFile()) continue;
-      if (SKIP_FILES.has(entry.name) || /\.log(\.\d+)?(\.gz)?$/i.test(entry.name)) continue;
+      if (SKIP_FILES.has(entry.name)
+        || /\.(log(\.\d+)?|lck|tmp)$/i.test(entry.name)
+        || /^(hs_err_pid|replay_pid)/i.test(entry.name)) continue;
       if (!relBase && (entry.name === `${instanceId}.json` || entry.name === `${instanceId}.jar`)) continue;
       const full = path.join(current, entry.name);
       let stat;
@@ -333,16 +335,38 @@ async function uploadBlob(domain, token, hash, file, size, onBytes) {
   }
 }
 
-async function publish({ domainId, dir, instanceId, serverId, policy, minJava, notes, name, description, onProgress }) {
+async function publish({
+  domainId, dir, instanceId, serverId, policy, minJava, notes, name, description,
+  selectedFiles, packId: packIdOverride, includeSettings, onProgress,
+}) {
   const domain = requireSiteDomain(domainById(domainId));
   const token = publishToken(domain.id);
   if (!token) throw new Error('尚未配置发布令牌，请先在域管理生成令牌');
   const scan = await scanInstance(dir, instanceId);
+  const hasSelection = Array.isArray(selectedFiles);
+  const selected = hasSelection ? new Set(selectedFiles.map((item) => String(item))) : null;
   const instanceDir = safe.safeJoin(path.join(dir, 'versions'), instanceId);
+  const publishFiles = hasSelection
+    ? scan.files.filter((file) => selected.has(file.path))
+    : scan.files;
+  // 发布者可选择把 options.txt 等本机设置一起打包，下载后打开就是同一套设置。
+  if (includeSettings) {
+    for (const fileName of ['options.txt', 'optionsof.txt', 'optionsshaders.txt']) {
+      const full = path.join(instanceDir, fileName);
+      let stat;
+      try { stat = fs.statSync(full); } catch { continue; }
+      if (!stat.isFile() || stat.size > MAX_FILE) continue;
+      if (publishFiles.some((file) => file.path === fileName)) continue;
+      publishFiles.push({ path: fileName, hash: await sha256File(full), size: stat.size, file: full });
+    }
+  }
+  if (!publishFiles.length) throw new Error('请至少勾选一个要上传的文件或文件夹');
+  const publishSize = publishFiles.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
   const marker = readMarker(instanceDir);
   const existing = markerPack(marker, domain.id, serverId);
+  let targetPackId = String(packIdOverride || (existing ? existing.packId : ''));
   const payload = {
-    packId: existing ? existing.packId : '',
+    packId: targetPackId,
     name: String(name || (existing && existing.packName) || marker.packName || scan.instance.name).trim(),
     description: String(description || '').trim(),
     serverId: String(serverId || ''),
@@ -350,12 +374,26 @@ async function publish({ domainId, dir, instanceId, serverId, policy, minJava, n
     minJava: Number(minJava) || 0,
     notes: String(notes || '').trim(),
     instance: scan.instance,
-    files: scan.files.map((file) => ({ path: file.path, hash: file.hash, size: file.size })),
+    files: publishFiles.map((file) => ({ path: file.path, hash: file.hash, size: file.size })),
   };
   if (onProgress) onProgress({ stage: 'prepare', message: '正在比对站点版本…' });
-  const prepared = await siteFetch(domain, '/admin/pack/prepare', {
-    method: 'POST', token, body: payload, timeout: 120000,
-  });
+  let prepared;
+  try {
+    prepared = await siteFetch(domain, '/admin/pack/prepare', {
+      method: 'POST', token, body: payload, timeout: 120000,
+    });
+  } catch (error) {
+    // 站点已删除旧整合包、但本地/清单还缓存着旧 packId 时，自动改成新建包重试。
+    if (targetPackId && /不存在|not found|HTTP 404/i.test(String((error && error.message) || error))) {
+      targetPackId = '';
+      payload.packId = '';
+      prepared = await siteFetch(domain, '/admin/pack/prepare', {
+        method: 'POST', token, body: payload, timeout: 120000,
+      });
+    } else {
+      throw error;
+    }
+  }
   const packId = prepared.packId;
   const diff = prepared.diff || {};
   const missing = Array.isArray(diff.missing) ? diff.missing : [];
@@ -366,7 +404,7 @@ async function publish({ domainId, dir, instanceId, serverId, policy, minJava, n
   });
 
   const byHash = new Map();
-  for (const file of scan.files) if (!byHash.has(file.hash)) byHash.set(file.hash, file);
+  for (const file of publishFiles) if (!byHash.has(file.hash)) byHash.set(file.hash, file);
   const uploadTotal = missing.reduce((sum, hash) => sum + ((byHash.get(hash) || {}).size || 0), 0);
   let uploaded = 0;
   let completed = 0;
@@ -414,10 +452,10 @@ async function publish({ domainId, dir, instanceId, serverId, policy, minJava, n
     activePackId: packId,
     activeVersion: Number(result.latestVersion) || 0,
     publishedAt: new Date().toISOString(),
-    files: scan.files.map((file) => ({ path: file.path, hash: file.hash, size: file.size })),
+    files: publishFiles.map((file) => ({ path: file.path, hash: file.hash, size: file.size })),
   });
-  log.info(`整合包已发布：${payload.name} v${result.latestVersion}（${scan.files.length} 个文件）`);
-  return { packId, pack: result, diff, fileCount: scan.files.length, totalSize: scan.totalSize };
+  log.info(`整合包已发布：${payload.name} v${result.latestVersion}（${publishFiles.length} 个文件）`);
+  return { packId, pack: result, diff, fileCount: publishFiles.length, totalSize: publishSize };
 }
 
 async function fetchPack(domain, { packId, serverId }) {

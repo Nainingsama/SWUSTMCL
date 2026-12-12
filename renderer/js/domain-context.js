@@ -56,6 +56,41 @@
     return state;
   }
 
+  let refreshing = null;
+
+  /** 进服/启动前刷新当前域清单，避免管理员刚绑定整合包后必须重启启动器。 */
+  async function ensureFresh(maxAgeMs = 15000) {
+    const item = active();
+    if (!item || item.personal) return item;
+    const fetched = Date.parse(item.fetchedAt || '') || 0;
+    if (fetched && Date.now() - fetched < Math.max(1000, Number(maxAgeMs) || 0)) return item;
+    if (refreshing) return refreshing;
+    refreshing = (async () => {
+      try {
+        await window.smcl.domainsRefresh(item.id);
+        await reloadState();
+      } catch (e) {
+        // 刷新失败时继续使用缓存，不阻塞进服
+      } finally {
+        refreshing = null;
+      }
+      return active();
+    })();
+    return refreshing;
+  }
+
+  /** 用最新域清单里的服务器对象替换旧对象（整合包绑定/版本可能刚被管理员改过）。 */
+  async function freshServer(srv) {
+    if (!srv || !srv.domain) return srv;
+    await ensureFresh(5000);
+    const item = active();
+    if (!item || item.personal) return srv;
+    const list = (item.manifest && item.manifest.servers) || [];
+    const match = list.find((entry) => entry.id === srv.id)
+      || list.find((entry) => entry.host === srv.host && Number(entry.port) === Number(srv.port));
+    return match ? { ...srv, ...match, domain: true } : srv;
+  }
+
   async function switchTo(id) {
     try {
       const result = await window.smcl.domainsSetActive(id);
@@ -296,5 +331,8 @@
     }
   }
 
-  window.DomainContext = { init, active, managed, authRoot, paint, openSwitcher, renderResources, switchTo, reloadState };
+  window.DomainContext = {
+    init, active, managed, authRoot, paint, openSwitcher, renderResources,
+    switchTo, reloadState, ensureFresh, freshServer,
+  };
 })();

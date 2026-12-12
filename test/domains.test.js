@@ -51,7 +51,7 @@ async function run() {
       icon: '/assets/brand/badge.png',
       yggdrasilUrl: '/api/yggdrasil',
       announcement: { text: 'hi', updatedAt: '2026-01-01T00:00:00Z' },
-      servers: [{ id: 's1', name: '生存服', host: 'mc.example.com', port: 25565, online: true, onlineCount: 3 }],
+      servers: [{ id: 's1', name: '生存服', host: 'mc.example.com', port: 25565, online: true, onlineCount: 3, version: 'Velocity 1.7.2-26.3' }],
       resources: [{ id: 'r1', name: '资源包', type: 'resourcepack', url: '/files/pack.zip', sha256: 'a'.repeat(64), size: 10 }],
       packs: [],
       auth: { yggdrasilUrl: '/api/yggdrasil', loginUrl: '/api/auth/login', playersUrl: '/api/players', browserLogin: true },
@@ -71,6 +71,7 @@ async function run() {
       assert.equal(item.manifest.auth.yggdrasilUrl, `${base}/api/yggdrasil`);
       assert.equal(item.manifest.servers[0].host, 'mc.example.com');
       assert.equal(item.manifest.servers[0].online, true);
+      assert.equal(item.manifest.servers[0].mcVersion, '26.3');
       assert.equal(item.manifest.resources[0].url, `${base}/files/pack.zip`);
       assert.equal(item.manifest.icon, `${base}/assets/brand/badge.png`);
       assert.equal(item.manifest.auth.browserLogin, true);

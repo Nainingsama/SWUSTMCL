@@ -633,7 +633,8 @@
     if (managed) {
       list = ((domain.manifest && domain.manifest.servers) || []).map((srv) => ({
         id: srv.id, name: srv.name, host: srv.host, port: srv.port,
-        note: srv.note || '', version: srv.version || '', altHosts: srv.altHosts || [],
+        note: srv.note || '', version: srv.version || '', mcVersion: srv.mcVersion || '',
+        altHosts: srv.altHosts || [],
         instanceId: '', builtin: false, domain: true, pack: srv.pack || null,
       }));
     } else {
@@ -649,21 +650,24 @@
       const dot = h('span.srv-dot.loading');
       const players = h('span.srv-players', null, '探测中…');
       const metaEl = h('div.srv-meta', null, srv.host + ':' + srv.port, players, srv.note ? ' · ' + srv.note : '');
-      const boundLocal = srv.domain && !srv.pack && window.ServerBindings ? window.ServerBindings.remembered(srv) : null;
+      const downloadPack = srv.pack || null;
+      const pack = downloadPack;
+      const requiredPack = downloadPack && downloadPack.policy === 'required' ? downloadPack : null;
+      const boundLocal = srv.domain && !pack && window.ServerBindings ? window.ServerBindings.remembered(srv) : null;
       const row = h('div.srv-row', null,
         dot,
         h('div.grow', { style: { minWidth: 0 } },
           h('div.srv-name', null,
             srv.name,
             srv.builtin ? h('span.badge.badge-blue', { style: { marginLeft: '6px' } }, '校服') : null,
-            srv.pack ? h('span.badge.badge-orange', { style: { marginLeft: '6px' } }, srv.pack.policy === 'required' ? '必装整合包' : '可选整合包') : null,
-            srv.domain && !srv.pack ? h('span.badge', { style: { marginLeft: '6px' }, title: '域管理员尚未给该服务器绑定整合包，进服时需要选择本地实例' }, '未绑定整合包') : null,
+            pack ? h('span.badge.badge-orange', { style: { marginLeft: '6px' } }, pack.policy === 'required' ? '必装整合包' : '可选整合包') : null,
+            srv.domain && !pack ? h('span.badge', { style: { marginLeft: '6px' }, title: '域管理员尚未给该服务器绑定整合包，进服时需要选择本地实例' }, '未绑定整合包') : null,
           ),
           metaEl,
           h('div.faint.srv-bind', null,
             srv.domain
-              ? (srv.pack
-                ? '来自域 · 由管理员维护'
+              ? (pack
+                ? '来自域 · ' + (pack.policy === 'required' ? '必装整合包' : '可选增强包')
                 : '来自域 · 未绑定整合包' + (boundLocal ? ' · 本地实例「' + (boundLocal.displayName || boundLocal.id) + '」' : ' · 进服时选择本地实例'))
                 + ((srv.altHosts || []).length ? ' · 次 IP ' + srv.altHosts.length + ' 个' : '')
               : srv.instanceId
@@ -674,7 +678,8 @@
           h('button.btn.btn-ghost.btn-xs', { title: '复制服务器地址', onclick: async () => {
             try { await window.smcl.clipboardWrite(srv.host + ':' + srv.port); window.Toast.success('已复制 ' + srv.host + ':' + srv.port); } catch (e) { window.Toast.error(e.message); }
           } }, '⧉'),
-          srv.pack ? (() => {
+          downloadPack ? (() => {
+            const cached = window.DomainPackJoin.cachedState(srv);
             const btn = h('button.btn.btn-ghost.btn-xs', {
               title: '下载/启动整合包（不自动进服）',
               onclick: async () => {
@@ -684,16 +689,19 @@
                 else await window.DomainPackJoin.download(srv);
                 btn.disabled = false;
               },
-            }, '下载');
+            }, cached ? (cached.upToDate ? '启动' : '下载') : '…');
+            btn.disabled = !cached;
+            if (cached) btn.dataset.upToDate = cached.upToDate ? '1' : '0';
             window.DomainPackJoin.state(srv).then((st) => {
               btn.dataset.upToDate = st.upToDate ? '1' : '0';
               btn.textContent = st.upToDate ? '启动' : '下载';
               btn.title = st.upToDate ? '启动游戏（不自动进服）' : '下载/更新整合包';
-            }).catch(() => {});
+              btn.disabled = false;
+            }).catch(() => { btn.disabled = false; });
             return btn;
           })() : null,
           h('button.btn.btn-primary.btn-xs.pressable', {
-            title: srv.pack ? '启动并进入服务器' : '进入服务器',
+            title: requiredPack ? '启动并进入服务器' : '进入服务器',
             onclick: () => joinServer(srv),
           }, '进服'),
           srv.domain ? null : h('button.btn.btn-ghost.btn-xs', { title: '移除这个服务器', style: { color: '#ff6369' }, onclick: () => editServer(srv) }, icon('trash', 14)),
@@ -720,12 +728,26 @@
       window.app.goto('account');
       return;
     }
-    if (srv.pack && window.DomainPackJoin) {
+    if (srv.domain && window.DomainContext && window.DomainContext.freshServer) {
+      try { srv = await window.DomainContext.freshServer(srv); } catch {}
+    }
+    const pack = srv.pack && srv.pack.policy === 'required' ? srv.pack : null;
+    if (pack && window.DomainPackJoin) {
       try {
         await window.DomainPackJoin.join(srv);
         window.Store.set({ gameRunning: true });
       } catch {}
       return;
+    }
+    if (srv.pack && window.DomainPackJoin && window.DomainPackJoin.installedFor) {
+      try {
+        const optionalInst = await window.DomainPackJoin.installedFor(srv);
+        if (optionalInst) {
+          await window.DomainPackJoin.join(srv);
+          window.Store.set({ gameRunning: true });
+          return;
+        }
+      } catch {}
     }
     const installed = window.Store.get('installed') || [];
     let inst = installed.find((v) => v.id === srv.instanceId);
@@ -752,7 +774,7 @@
         window.Toast.warn('还没有安装实例，请先到「下载游戏」安装');
         return resolve(null);
       }
-      const serverVer = String(srv.version || '');
+      const serverVer = String(srv.mcVersion || srv.version || '');
       // 与服务器版本一致的实例排前面，避免默认选中错误的客户端
       const ordered = installed.slice().sort((a, b) => {
         const am = serverVer && String(a.mcVersion || '') === serverVer ? 0 : 1;

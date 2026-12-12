@@ -9,10 +9,66 @@
  */
 const settingsLib = require('./settings');
 
+function normalizeRoot(value) {
+  return String(value || '').replace(/\/+$/, '');
+}
+
+/** 同一皮肤站 + 同一角色只保留一条账户记录。 */
+function identityKey(entry) {
+  if (!entry || typeof entry !== 'object') return '';
+  if (entry.type === 'authlib') {
+    const payload = entry.payload || {};
+    const root = normalizeRoot(payload.root);
+    const uuid = String(entry.uuid || (payload.selected && payload.selected.id) || '').toLowerCase();
+    if (root && uuid) return 'authlib|' + root + '|' + uuid;
+  } else if (entry.type === 'msa') {
+    const uuid = String(entry.uuid || '').toLowerCase();
+    if (uuid) return 'msa|' + uuid;
+  } else if (entry.type === 'offline') {
+    const name = String(entry.name || '').toLowerCase();
+    if (name) return 'offline|' + name;
+  }
+  return '';
+}
+
+function dedupe(store) {
+  const out = [];
+  const byKey = new Map();
+  const remap = new Map();
+  let changed = false;
+  for (const entry of store.list || []) {
+    if (!entry || typeof entry !== 'object') continue;
+    const key = identityKey(entry);
+    if (!key) {
+      out.push(entry);
+      continue;
+    }
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, entry);
+      out.push(entry);
+      continue;
+    }
+    changed = true;
+    // 保留先出现的 uid；把后出现记录的名称/令牌/角色资料合并进去。
+    existing.name = entry.name || existing.name;
+    existing.uuid = entry.uuid || existing.uuid;
+    existing.payload = { ...(existing.payload || {}), ...(entry.payload || {}) };
+    if (entry.uid) remap.set(entry.uid, existing.uid);
+  }
+  let activeId = store.activeId || '';
+  if (activeId && remap.has(activeId)) activeId = remap.get(activeId);
+  return { ...store, list: out, activeId, changed };
+}
+
 function read() {
   const j = settingsLib.getSecret('accounts');
-  if (j && Array.isArray(j.list)) return j;
-  return { list: [], activeId: '' };
+  if (!j || !Array.isArray(j.list)) return { list: [], activeId: '' };
+  const normalized = dedupe(j);
+  const changed = normalized.changed;
+  delete normalized.changed;
+  if (changed) write(normalized);
+  return normalized;
 }
 
 function write(store) {
@@ -34,12 +90,19 @@ function active() {
 
 function upsert(entry) {
   const s = read();
-  const uid = entry.uid || (entry.type + '-' + (entry.uuid || entry.name) + '-' + Date.now());
-  const existing = s.list.findIndex((a) => a.uid === uid);
-  if (existing >= 0) s.list[existing] = { ...s.list[existing], ...entry, uid };
-  else s.list.push({ ...entry, uid });
+  const proposedUid = entry.uid || (entry.type + '-' + (entry.uuid || entry.name) + '-' + Date.now());
+  const key = identityKey(entry);
+  const existing = s.list.findIndex((a) => a.uid === proposedUid
+    || (key && identityKey(a) === key));
+  if (existing >= 0) {
+    const uid = s.list[existing].uid;
+    s.list[existing] = { ...s.list[existing], ...entry, uid };
+    write(s);
+    return uid;
+  }
+  s.list.push({ ...entry, uid: proposedUid });
   write(s);
-  return uid;
+  return proposedUid;
 }
 
 function remove(uid) {

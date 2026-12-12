@@ -643,9 +643,18 @@
     }, 180);
   }
 
+  /** 进服失败时弹一次当前域的皮肤站登录。 */
+  function openDomainLogin() {
+    const domain = window.DomainContext && window.DomainContext.active ? window.DomainContext.active() : null;
+    if (!domain || domain.personal) return false;
+    openAddModal('authlib', window.DomainContext.authRoot());
+    return true;
+  }
+
   window.Pages.account = {
     render,
     openAuthlibUrl,
+    openDomainLogin,
     onShow() {
       // goto 已完成首次渲染；这里仅刷新账户数据并重绘一次
       setTimeout(async () => {

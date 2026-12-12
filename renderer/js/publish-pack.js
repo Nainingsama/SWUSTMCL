@@ -107,6 +107,14 @@
         value ? `Java ${value}+` : '不设置')),
     );
     const serverInfo = h('div.faint', { style: { marginTop: '6px', lineHeight: '1.7' } });
+    const takeover = h('input', { type: 'checkbox' });
+    const takeoverWrap = h('label', {
+      style: {
+        display: 'none', alignItems: 'center', gap: '7px', marginTop: '6px',
+        padding: '8px 10px', border: '1px solid var(--card-border)', borderRadius: '9px',
+        cursor: 'pointer', fontSize: '12.5px',
+      },
+    }, takeover, h('span', null, '用当前实例接管该服务器现有整合包'));
     const notes = h('input.input', { placeholder: '本次版本说明（可选，如：更新模组列表）' });
     let nameTouched = false;
     name.addEventListener('input', () => { nameTouched = true; });
@@ -136,11 +144,20 @@
 
     const applySelectedServer = () => {
       const existing = existingFor(serverSel.value);
+      const selectedServer = servers.find((server) => server.id === serverSel.value) || null;
+      const bound = selectedServer && selectedServer.pack;
+      takeoverWrap.style.display = !existing && bound ? 'flex' : 'none';
+      takeover.checked = Boolean(!existing && bound);
       if (existing) {
         serverInfo.textContent = `将更新该服务器上的「${existing.packName || existing.packId}」v${existing.version}。`;
         if (!nameTouched) name.value = existing.packName || instance.displayName || instance.id;
         setPolicy(existing.policy === 'required' ? 'required' : 'optional');
         minJavaSel.value = MIN_JAVA_OPTIONS.includes(Number(existing.minJava)) ? String(existing.minJava) : '0';
+      } else if (bound) {
+        serverInfo.textContent = `该服务器已绑定「${bound.name}」；勾选“接管”会用当前实例更新它，不勾选则新建一个包。`;
+        if (!nameTouched) name.value = bound.name || instance.displayName || instance.id;
+        setPolicy(bound.policy === 'required' ? 'required' : 'optional');
+        minJavaSel.value = MIN_JAVA_OPTIONS.includes(Number(bound.minJava)) ? String(bound.minJava) : '0';
       } else {
         serverInfo.textContent = '该服务器还没有本实例的整合包：发布会新建一个包。';
         if (!nameTouched) name.value = instance.displayName || instance.id;
@@ -162,6 +179,150 @@
       `文件：${scan.fileCount} 个 · ${fmtBytes(scan.totalSize)}`,
       boundText ? h('span', null, h('br'), `已发布：${boundText}`) : null,
     );
+    // 发布文件选择：按目录树勾选文件夹/文件；默认全选。
+    const allPaths = scan.files.map((file) => file.path);
+    const fileSizes = new Map(scan.files.map((file) => [file.path, Number(file.size) || 0]));
+    const essentialTop = new Set(['mods', 'config', 'defaultconfigs', 'kubejs', 'scripts', 'patchouli_books']);
+    const isEssential = (path) => {
+      const top = String(path || '').split('/')[0];
+      return essentialTop.has(top) || path === 'servers.dat';
+    };
+    // 默认只勾选能启动/进服所需的最小集合；world、日志、截图等都是可选。
+    const selected = new Set(allPaths.filter(isEssential));
+    const rootNode = { name: '', path: '', dirs: new Map(), files: [], depth: 0 };
+    for (const file of scan.files) {
+      const parts = file.path.split('/');
+      let node = rootNode;
+      for (let index = 0; index < parts.length - 1; index += 1) {
+        const name = parts[index];
+        if (!node.dirs.has(name)) {
+          node.dirs.set(name, {
+            name,
+            path: node.path ? node.path + '/' + name : name,
+            dirs: new Map(),
+            files: [],
+            depth: node.depth + 1,
+          });
+        }
+        node = node.dirs.get(name);
+      }
+      node.files.push({ name: parts[parts.length - 1], path: file.path });
+    }
+    const pathsUnder = (node, out = []) => {
+      for (const file of node.files) out.push(file.path);
+      for (const child of node.dirs.values()) pathsUnder(child, out);
+      return out;
+    };
+    const fileChecks = new Map();
+    const dirChecks = [];
+    const syncTree = (node) => {
+      for (const child of node.dirs.values()) syncTree(child);
+      if (!node.path) return;
+      const paths = pathsUnder(node);
+      const picked = paths.filter((path) => selected.has(path)).length;
+      const record = dirChecks.find((entry) => entry.node === node);
+      if (record) {
+        record.el.checked = paths.length > 0 && picked === paths.length;
+        record.el.indeterminate = picked > 0 && picked < paths.length;
+      }
+    };
+    const selectedSize = () => allPaths.reduce(
+      (sum, path) => selected.has(path) ? sum + (fileSizes.get(path) || 0) : sum, 0,
+    );
+    const pickerSummary = h('div.faint', { style: { marginTop: '6px' } });
+    const syncSummary = () => {
+      pickerSummary.textContent = `已选 ${selected.size} / ${allPaths.length} 个文件 · ${fmtBytes(selectedSize())}`;
+    };
+    const renderTree = (node, host) => {
+      for (const child of [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))) {
+        const cb = h('input', { type: 'checkbox' });
+        cb.checked = pathsUnder(child).every((path) => selected.has(path));
+        const summary = h('summary', { style: { cursor: 'pointer', padding: '2px 0' } },
+          h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
+            cb, h('span', null, '📁 ' + child.name),
+            h('span.faint', null, `（${pathsUnder(child).length} 个文件）`),
+          ),
+        );
+        const content = h('div', { style: { marginLeft: '18px' } });
+        const details = h('details', null, summary, content);
+        details.open = false;
+        cb.addEventListener('change', () => {
+          const paths = pathsUnder(child);
+          if (cb.checked) paths.forEach((path) => selected.add(path));
+          else paths.forEach((path) => selected.delete(path));
+          for (const path of paths) {
+            const fileCheck = fileChecks.get(path);
+            if (fileCheck) fileCheck.checked = selected.has(path);
+          }
+          syncTree(rootNode);
+          syncSummary();
+        });
+        dirChecks.push({ node: child, el: cb });
+        host.append(details);
+        renderTree(child, content);
+      }
+      for (const file of node.files.slice().sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))) {
+        const cb = h('input', { type: 'checkbox' });
+        cb.checked = selected.has(file.path);
+        const row = h('label', {
+          style: { display: 'flex', alignItems: 'center', gap: '6px', padding: '2px 0', cursor: 'pointer' },
+        },
+          cb,
+          h('span.ellipsis', { title: file.path, style: { flex: '1' } }, file.name),
+          h('span.faint', null, fmtBytes(fileSizes.get(file.path) || 0)),
+        );
+        cb.addEventListener('change', () => {
+          if (cb.checked) selected.add(file.path);
+          else selected.delete(file.path);
+          syncTree(rootNode);
+          syncSummary();
+        });
+        fileChecks.set(file.path, cb);
+        host.append(row);
+      }
+    };
+    const treeBox = h('div', {
+      style: {
+        maxHeight: '260px', overflow: 'auto', marginTop: '6px', padding: '8px 10px',
+        border: '1px solid var(--card-border)', borderRadius: '10px',
+        background: 'rgba(0,0,0,0.12)', fontSize: '12.5px',
+      },
+    });
+    renderTree(rootNode, treeBox);
+    const selectAll = () => {
+      allPaths.forEach((path) => selected.add(path));
+      for (const cb of fileChecks.values()) cb.checked = true;
+      syncTree(rootNode);
+      syncSummary();
+    };
+    const selectNone = () => {
+      selected.clear();
+      for (const cb of fileChecks.values()) cb.checked = false;
+      syncTree(rootNode);
+      syncSummary();
+    };
+    syncTree(rootNode);
+    syncSummary();
+    const filePicker = h('div.field.mt-8', null,
+      h('span.field-label', null, '发布文件（可勾选文件夹）'),
+      h('div.row', { style: { gap: '6px', marginTop: '4px' } },
+        h('button.btn.btn-ghost.btn-xs', { type: 'button', onclick: selectAll }, '全选'),
+        h('button.btn.btn-ghost.btn-xs', { type: 'button', onclick: selectNone }, '全不选'),
+        h('span.faint', { style: { marginLeft: '6px' } }, '取消勾选的文件不会上传，也不会出现在新版本清单里。'),
+      ),
+      treeBox,
+      pickerSummary,
+    );
+    const includeSettings = h('input', { type: 'checkbox' });
+    const settingsRow = h('label', {
+      style: {
+        display: 'flex', alignItems: 'center', gap: '7px', marginTop: '8px',
+        padding: '8px 10px', border: '1px solid var(--card-border)', borderRadius: '9px',
+        cursor: 'pointer', fontSize: '12.5px',
+      },
+    }, includeSettings, h('span', null,
+      '包含游戏设置（options.txt / 光影设置，下载后打开就是发布者当前设置）'));
+
     const progressText = h('div.faint', { style: { minHeight: '20px', marginTop: '8px' } });
     const progressBar = h('div.progress-bar', { style: { width: '0%' } });
     const progressWrap = h('div.progress', { style: { display: 'none', marginTop: '8px' } }, progressBar);
@@ -194,10 +355,15 @@
       if (finished) { modal.close(true); return; }
       if (!servers.length) return window.Toast.warn('当前域还没有服务器，请先在域管理添加服务器');
       if (!serverSel.value) return window.Toast.warn('请选择绑定服务器');
+      if (!selected.size) return window.Toast.warn('请至少勾选一个要上传的文件或文件夹');
       okBtn.disabled = true;
       okBtn.textContent = '发布中…';
       errorBox.style.display = 'none';
       try {
+        const selectedServer = servers.find((server) => server.id === serverSel.value) || null;
+        const existingLocal = existingFor(serverSel.value);
+        const targetPackId = !existingLocal && takeover.checked && selectedServer && selectedServer.pack
+          ? selectedServer.pack.id : '';
         const result = await window.smcl.domainPackPublish({
           domainId: domain.id,
           dir: instance.dir,
@@ -208,6 +374,9 @@
           notes: notes.value.trim(),
           name: name.value.trim() || instance.id,
           description: desc.value.trim(),
+          files: Array.from(selected),
+          packId: targetPackId,
+          includeSettings: includeSettings.checked,
         });
         finished = true;
         progressBar.style.width = '100%';
@@ -216,6 +385,10 @@
         okBtn.textContent = '完成';
         okBtn.disabled = false;
         window.Toast.success('整合包已发布');
+        try {
+          await window.smcl.domainsRefresh(domain.id);
+          if (window.DomainContext && window.DomainContext.reloadState) await window.DomainContext.reloadState();
+        } catch {}
         window.app.reloadView();
       } catch (e) {
         okBtn.disabled = false;
@@ -232,10 +405,12 @@
         info,
         h('div.field.mt-12', null, h('span.field-label', null, '整合包名称'), name),
         h('div.field.mt-8', null, h('span.field-label', null, '介绍'), desc),
-        h('div.field.mt-8', null, h('span.field-label', null, '绑定服务器'), serverSel, serverInfo),
+        h('div.field.mt-8', null, h('span.field-label', null, '绑定服务器'), serverSel, takeoverWrap, serverInfo),
         h('div.field-label', { style: { marginTop: '12px' } }, '绑定方式'),
         policyCard('required', '必装整合包', '玩家进服前必须安装；未安装时引导新建实例并安装，已安装时自动更新。'),
-        policyCard('optional', '原版增强包', '玩家可选；进服时三选一：本地对应实例 / 下载增强包 / 下载纯净原版。'),
+        policyCard('optional', '原版增强包（不绑定）', '只作为可选资源发布；玩家首次进服不会提示下载，服务器页面也显示未绑定整合包。'),
+        filePicker,
+        settingsRow,
         h('div.field.mt-8', null, h('span.field-label', null, '最低 Java 版本'), minJavaSel),
         h('div.field.mt-8', null, h('span.field-label', null, '版本说明'), notes),
         progressText,

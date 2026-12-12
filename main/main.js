@@ -1327,10 +1327,12 @@ function ensureChineseLanguage(gameDir) {
   } catch {}
 }
 
-/** 游戏窗口出现后拉到前台（javaw 启动到出窗口有延迟，多次尝试） */
-function focusGameWindow(tries = 6) {
+/** 游戏窗口出现后拉到前台：只激活本次启动的 PID，绝不能抢其它实例的窗口。 */
+function focusGameWindow(pid, tries = 12) {
   const cp = require('child_process');
-  const script = "$p = Get-Process javaw,java -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Sort-Object StartTime -Descending | Select-Object -First 1; if ($p) { (New-Object -ComObject WScript.Shell).AppActivate($p.Id) | Out-Null; Write-Output 'ok' } else { Write-Output 'no' }";
+  const target = Math.max(0, Number(pid) || 0);
+  if (!target) return;
+  const script = "$p = Get-Process -Id " + target + " -ErrorAction SilentlyContinue; if ($p -and $p.MainWindowHandle -ne 0) { (New-Object -ComObject WScript.Shell).AppActivate($p.Id) | Out-Null; Write-Output 'ok' } else { Write-Output 'no' }";
   let n = 0;
   const tick = () => {
     n += 1;
@@ -1339,9 +1341,9 @@ function focusGameWindow(tries = 6) {
         setTimeout(() => { try { win.minimize(); } catch {} }, 400);
       }
     });
-    if (n < tries && gameProcs.size) setTimeout(tick, 3000);
+    if (n < tries) setTimeout(tick, 1500);
   };
-  setTimeout(tick, 2500);
+  setTimeout(tick, 1200);
 }
 
 ipcMain.handle('game:launch', async (_e, payload) => {
@@ -1354,6 +1356,7 @@ ipcMain.handle('game:launch', async (_e, payload) => {
 });
 
 async function launchGame(payload, signal) {
+  if (signal && signal.aborted) throw abortedError();
   const id = core.safe.assertVersionId(String((payload && payload.id) || ''));
   const dir = String((payload && payload.dir) || '');
   const joinServer = payload && payload.server && payload.server.host ? { host: String(payload.server.host), port: Number(payload.server.port) || 25565 } : null;
@@ -1465,11 +1468,31 @@ async function launchGame(payload, signal) {
   // 账号：正版续期 / 皮肤站注入
   let account = null;
   let authlibJar = '';
-  if (s.loginMode === 'msa') {
+  if (!launchDomainRoot && s.loginMode === 'msa') {
     account = await core.account.ensureFreshToken();
-  } else if (s.loginMode === 'authlib') {
-    const al = settingsLib.getSecret('authlib');
-    if (!al || !al.selected) throw new Error('皮肤站账号未登录或未选择角色，请到账号管理重新登录');
+  } else if (launchDomainRoot || s.loginMode === 'authlib') {
+    let al = settingsLib.getSecret('authlib');
+    if (!al || !al.selected || !al.accessToken) {
+      throw new Error('皮肤站账号未登录或未选择角色，请到账号管理重新登录');
+    }
+    // 皮肤站令牌可能已经过期；每次启动前 refresh 一次，避免进服时提示无效会话。
+    try {
+      const refreshed = await core.authlib.selectProfile(
+        al.root, al.accessToken, al.selected.id, al.clientToken,
+      );
+      if (refreshed && refreshed.accessToken) {
+        al = {
+          ...al,
+          accessToken: refreshed.accessToken,
+          clientToken: refreshed.clientToken || al.clientToken,
+          selected: refreshed.selected || al.selected,
+        };
+        settingsLib.setSecret('authlib', al);
+      }
+    } catch (e) {
+      throw new Error('皮肤站登录已失效，请重新登录后再启动：'
+        + String((e && e.message) || e).replace(/^选择角色失败：?\s*/, ''));
+    }
     authlibJar = await core.authlib.ensureInjector();
     account = {
       mode: 'authlib',
@@ -1522,6 +1545,7 @@ async function launchGame(payload, signal) {
     ensureChineseLanguage(isolated0 ? instDir0 : dir);
   } catch {}
 
+  if (signal && signal.aborted) throw abortedError();
   const sessionId = id + '#' + Date.now();
   const sessionStart = Date.now();
   const proc = core.launch.launch(id, options, {
@@ -1545,11 +1569,18 @@ async function launchGame(payload, signal) {
   });
   gameProcs.set(sessionId, { id, dir, start: sessionStart, proc });
 
+  // 取消可能发生在下载/补全/Java 检测阶段；进程刚创建后也要立即撤销。
+  if (signal && signal.aborted) {
+    try { proc.child.kill(); } catch {}
+    gameProcs.delete(sessionId);
+    throw abortedError();
+  }
+
   send('game:started', { id, pid: proc.pid, gameDir: proc.gameDir, isolated: proc.isolated, running: gameProcs.size });
   if (settingsLib.all().autoHideOnGame && win && !win.isDestroyed()) {
     try { win.hide(); win.setSkipTaskbar(true); autoHiddenForGame = true; } catch {}
   }
-  try { focusGameWindow(); } catch {}
+  try { focusGameWindow(proc.pid); } catch {}
   return { ok: true, pid: proc.pid, isolated: proc.isolated };
 }
 
@@ -2107,7 +2138,7 @@ ipcMain.handle('instance:asset:trash', async (_e, payload) => {
 
 // ---------- 服务器列表（首页） ----------
 ipcMain.handle('servers:list', () => core.servers.list());
-ipcMain.handle('servers:ping', (_e, payload) => core.servers.ping(String((payload && payload.host) || ''), Number((payload && payload.port) || 25565)));
+ipcMain.handle('servers:ping', (_e, payload) => core.servers.ping(String((payload && payload.host) || ''), Number((payload && payload.port) || 25565), 4500, Boolean(payload && payload.force)));
 ipcMain.handle('servers:save', (_e, payload) => core.servers.saveOne(payload || {}));
 ipcMain.handle('servers:remove', (_e, id) => core.servers.remove(String(id || '')));
 
@@ -2136,6 +2167,7 @@ ipcMain.handle('domainpacks:scan', async (_e, payload) => {
   const packs = core.domainpacks.markerPacks(marker).filter((entry) => entry.domainId === activeDomain.id);
   return {
     instance,
+    files: scan.files.map(({ path, hash, size }) => ({ path, hash, size })),
     fileCount: scan.files.length,
     totalSize: scan.totalSize,
     marker: packs.length ? {
@@ -2156,6 +2188,9 @@ ipcMain.handle('domainpacks:publish', async (_e, payload) => {
     notes: String((payload && payload.notes) || ''),
     name: String((payload && payload.name) || ''),
     description: String((payload && payload.description) || ''),
+    selectedFiles: Array.isArray(payload && payload.files) ? payload.files.map(String) : undefined,
+    packId: String((payload && payload.packId) || ''),
+    includeSettings: Boolean(payload && payload.includeSettings),
     onProgress: (progress) => send('domainpacks:progress', progress),
   });
 });

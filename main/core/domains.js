@@ -119,11 +119,20 @@ function normalizeHomeLayout(raw) {
   return { version: 1, columns: 12, rowHeight: 40, gap: 16, cards };
 }
 
+/** 从代理/服务端描述里提取真正的 Minecraft 版本，如 Velocity 1.7.2-26.3 → 26.3。 */
+function guessMcVersion(value) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  const match = text.match(/(\d+\.\d+(?:\.\d+)?)\s*$/);
+  return match ? match[1] : '';
+}
+
 function normalizeServer(raw, base) {
   if (!raw || typeof raw !== 'object') return null;
   const host = String(raw.host || '').trim();
   const port = Math.min(65535, Math.max(1, Number(raw.port) || 25565));
   if (!host) return null;
+  const pack = normalizePack(raw.pack, base);
   return {
     id: String(raw.id || `${host}:${port}`),
     name: String(raw.name || host).slice(0, 60),
@@ -139,8 +148,11 @@ function normalizeServer(raw, base) {
     onlineCount: Number(raw.onlineCount) || 0,
     maxPlayers: Number(raw.maxPlayers) || 0,
     version: String(raw.version || ''),
+    // version 可能是代理核心版本（Velocity 1.7.2-26.3），不能直接和实例 mcVersion 比较。
+    mcVersion: String(raw.mcVersion || (pack && pack.instance && pack.instance.mcVersion)
+      || guessMcVersion(raw.version) || ''),
     lastSeenAt: raw.lastSeenAt || null,
-    pack: normalizePack(raw.pack, base),
+    pack,
   };
 }
 

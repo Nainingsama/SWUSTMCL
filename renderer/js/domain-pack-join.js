@@ -147,7 +147,7 @@
       const result = await window.smcl.domainPackInstall(payload);
       progress.close();
       window.Toast.success('整合包已就绪');
-      window.app.refreshInstalled();
+      window.app.refreshInstalled(true);
       return result;
     } catch (e) {
       const message = String(e.message || e).replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '').replace(/^Error:\s*/, '');
@@ -224,46 +224,49 @@
     })[0] || null;
   }
 
+  // 缓存按钮状态，避免每次探测/重绘先显示“下载”再变回“启动”。
+  const stateCache = new Map();
+  const cacheKey = (srv) => `${(srv && srv.host) || ''}:${(srv && srv.port) || 25565}|${(srv && srv.pack && srv.pack.id) || ''}`;
+  function cachedState(srv) {
+    const hit = stateCache.get(cacheKey(srv));
+    if (!hit) return null;
+    if (Date.now() - hit.at > 30000) {
+      stateCache.delete(cacheKey(srv));
+      return null;
+    }
+    return hit.state;
+  }
+
+  async function installedFor(srv) {
+    const pack = srv && srv.pack;
+    if (!pack || !pack.id) return null;
+    const installed = (await installedPacks()).filter((item) => item.packId === pack.id);
+    return currentInstalled(installed);
+  }
+
   /**
    * 处理服务器整合包，并返回用于启动的实例。
+   * 必装包强制安装/更新；可选增强包只复用已安装实例，首次进服不弹下载框。
    * @returns {Promise<{id:string,dir:string}|null>}
    */
   async function prepareJoin(srv) {
     const domain = activeDomain();
     const pack = srv && srv.pack;
     if (!domain || domain.personal || !pack || !pack.id) return { id: srv.instanceId, dir: srv.dir || '' };
-    const policy = pack.policy === 'required' ? 'required' : 'optional';
     const installed = (await installedPacks()).filter((item) => item.packId === pack.id);
     const current = currentInstalled(installed);
 
-    if (policy === 'required') {
-      const latest = Number(pack.latestVersion) || 0;
-      if (current && (Number(current.version) || 0) >= latest) {
-        return { id: current.id, dir: current.dir };
-      }
-      const ok = await confirmInstall(pack, Boolean(current), current);
-      if (!ok) return null;
-      const result = await runInstall({
-        mode: 'pack',
-        domainId: domain.id,
-        packId: pack.id,
-        serverId: srv.id,
-        mcDir: current ? current.dir : '',
-        instanceId: current ? current.id : '',
-      }, current ? '正在更新必装整合包…' : '正在安装必装整合包…');
-      return result ? { id: result.instanceId, dir: result.dir } : null;
+    if (pack.policy !== 'required') {
+      // 可选增强包：已安装就直接用；没安装则交给未绑定流程选本地实例。
+      return current ? { id: current.id, dir: current.dir } : { id: srv.instanceId, dir: srv.dir || '' };
     }
 
-    const choice = await chooseOptional(pack);
-    if (!choice) return null;
-    if (choice.type === 'local') return { id: choice.instance.id, dir: choice.instance.dir };
-    if (choice.type === 'vanilla') {
-      const result = await runInstall({
-        mode: 'vanilla',
-        mcVersion: (pack.instance && pack.instance.mcVersion) || '',
-      }, '正在安装纯净原版…');
-      return result ? { id: result.instanceId, dir: result.dir } : null;
+    const latest = Number(pack.latestVersion) || 0;
+    if (current && (Number(current.version) || 0) >= latest) {
+      return { id: current.id, dir: current.dir };
     }
+    const ok = await confirmInstall(pack, Boolean(current), current);
+    if (!ok) return null;
     const result = await runInstall({
       mode: 'pack',
       domainId: domain.id,
@@ -271,7 +274,7 @@
       serverId: srv.id,
       mcDir: current ? current.dir : '',
       instanceId: current ? current.id : '',
-    }, current ? '正在更新原版增强包…' : '正在下载原版增强包…');
+    }, current ? '正在更新必装整合包…' : '正在安装必装整合包…');
     return result ? { id: result.instanceId, dir: result.dir } : null;
   }
 
@@ -281,13 +284,15 @@
     const installed = (await installedPacks()).filter((item) => item.packId === pack.id);
     const current = currentInstalled(installed);
     const latest = Number(pack.latestVersion) || 0;
-    return {
+    const value = {
       pack,
       installed,
       current,
       latest,
       upToDate: Boolean(current && (Number(current.version) || 0) >= latest),
     };
+    stateCache.set(cacheKey(srv), { at: Date.now(), state: value });
+    return value;
   }
 
   async function download(srv) {
@@ -305,8 +310,18 @@
       instanceId: current ? current.id : '',
     }, st.upToDate ? '正在校验整合包…' : (current ? '正在更新整合包…' : '正在下载整合包…'));
     if (result) {
-      window.app.refreshInstalled();
-      window.app.reloadView();
+      const latest = Number(pack.latestVersion) || 0;
+      stateCache.set(cacheKey(srv), {
+        at: Date.now(),
+        state: {
+          pack, installed: [], latest,
+          current: { id: result.instanceId, dir: result.dir, active: true, version: latest },
+          upToDate: true,
+        },
+      });
+      window.app.refreshInstalled(true);
+      // 不调用 reloadView：只刷新实例列表和当前按钮，避免整页重新加载。
+      if (window.app.refreshServerButtons) window.app.refreshServerButtons();
     }
     return result;
   }
@@ -328,8 +343,11 @@
   }
 
   async function join(srv) {
+    if (srv && srv.domain && window.DomainContext && window.DomainContext.freshServer) {
+      try { srv = await window.DomainContext.freshServer(srv); } catch {}
+    }
     const inst = await prepareJoin(srv);
-    if (!inst) return false;
+    if (!inst || !inst.id) return false;
     await window.LaunchFeedback.run(
       () => window.smcl.launch(inst.id, inst.dir, { server: { host: srv.host, port: srv.port } }),
       { title: '正在进入服务器…', success: '游戏已启动，正在进入服务器' }
@@ -339,5 +357,7 @@
   }
 
   window.ServerBindings = { remembered, remember };
-  window.DomainPackJoin = { prepareJoin, state, download, launchOnly, join };
+  window.DomainPackJoin = {
+    prepareJoin, state, cachedState, installedFor, download, launchOnly, join,
+  };
 })();

@@ -202,7 +202,7 @@
       }
     },
 
-    async refreshInstalled() {
+    async refreshInstalled(silent) {
       // 防重入：download.onShow 会再调 refreshInstalled，无条件递归会把主循环饿死
       if (window.__refreshingInstalled) return;
       window.__refreshingInstalled = true;
@@ -217,7 +217,7 @@
           window.smcl.sizes().catch(() => {});
         }
         const page = Pages[this.current];
-        if (page && page.onShow) page.onShow();
+        if (!silent && page && page.onShow) page.onShow();
       } catch {} finally {
         window.__refreshingInstalled = false;
       }

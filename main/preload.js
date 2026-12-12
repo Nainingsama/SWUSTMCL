@@ -116,7 +116,7 @@ contextBridge.exposeInMainWorld('smcl', {
 
   // 服务器 / 历史 / 实例日志
   serversList: () => ipcRenderer.invoke('servers:list'),
-  serversPing: (host, port) => ipcRenderer.invoke('servers:ping', { host, port }),
+  serversPing: (host, port, force) => ipcRenderer.invoke('servers:ping', { host, port, force }),
   serversSave: (entry) => ipcRenderer.invoke('servers:save', entry),
   serversRemove: (id) => ipcRenderer.invoke('servers:remove', id),
 

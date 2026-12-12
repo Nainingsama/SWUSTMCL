@@ -64,6 +64,22 @@
       const msg = cleanError(error);
       if (canceled || /取消/.test(msg)) window.Toast.info('已取消启动');
       else window.Toast.error(msg);
+      // 域账号令牌失效时，进服失败后自动弹一次该域的皮肤站登录。
+      try {
+        const managed = window.DomainContext && window.DomainContext.managed && window.DomainContext.managed();
+        if (!canceled && managed && /登录已失效|重新登录|未登录|Invalid token|无效会话|认证失败/i.test(msg)) {
+          const now = Date.now();
+          if (now - (window.__lastDomainLoginPrompt || 0) > 8000) {
+            window.__lastDomainLoginPrompt = now;
+            setTimeout(() => {
+              try { window.app.goto('account'); } catch {}
+              setTimeout(() => {
+                try { if (window.Pages && window.Pages.account && window.Pages.account.openDomainLogin) window.Pages.account.openDomainLogin(); } catch {}
+              }, 260);
+            }, 320);
+          }
+        }
+      } catch {}
       throw error;
     }
   }

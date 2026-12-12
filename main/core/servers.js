@@ -110,7 +110,15 @@ function motdText(desc) {
 }
 
 /** Minecraft Server List Ping：返回 { online, players, version, motd, latency } */
-function ping(host, port, timeoutMs = 4500) {
+const PING_CACHE_TTL_MS = 60 * 1000;
+const pingCache = new Map();
+
+function ping(host, port, timeoutMs = 4500, force = false) {
+  const cacheKey = String(host || '') + ':' + (Number(port) || 25565);
+  const cached = pingCache.get(cacheKey);
+  if (!force && cached && Date.now() - cached.at < PING_CACHE_TTL_MS) {
+    return Promise.resolve(cached.result);
+  }
   return new Promise((resolve) => {
     const t0 = Date.now();
     let done = false;
@@ -120,6 +128,7 @@ function ping(host, port, timeoutMs = 4500) {
       if (done) return;
       done = true;
       try { sock.destroy(); } catch {}
+      pingCache.set(cacheKey, { at: Date.now(), result });
       resolve(result);
     };
     sock.setTimeout(timeoutMs, () => finish({ online: false, error: '连接超时' }));

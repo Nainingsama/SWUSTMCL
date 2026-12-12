@@ -45,7 +45,7 @@
     draw();
   }
 
-  async function draw() {
+  async function draw(forcePing = false) {
     if (!rootEl) return;
     const domain = window.DomainContext && window.DomainContext.active ? window.DomainContext.active() : null;
     const managed = Boolean(domain && !domain.personal);
@@ -58,6 +58,7 @@
         port: srv.port,
         note: srv.note || '',
         version: srv.version || '',
+        mcVersion: srv.mcVersion || '',
         altHosts: srv.altHosts || [],
         instanceId: '',
         builtin: false,
@@ -78,7 +79,7 @@
       h('div.section-title', null, managed ? (domain.name + ' · 服务器') : '服务器',
         h('span.hint', null, managed ? '由域管理员维护 · 实时在线状态' : (list.length + ' 个服务器 · 实时在线状态')),
         h('span.spacer'),
-        h('button.iconbtn', { title: '重新探测', onclick: () => { lastPing = {}; draw(); } }, ic('refresh', 16)),
+        h('button.iconbtn', { title: '重新探测', onclick: () => { lastPing = {}; draw(true); } }, ic('refresh', 16)),
         viewSeg,
         managed ? null : h('button.btn.btn-sm.pressable', { onclick: () => editServerFlow(null) }, ic('plus', 14), '添加服务器'),
       ),
@@ -103,7 +104,7 @@
       rootEl.append(rows);
     }
 
-    for (const srv of list) probe(srv);
+    for (const srv of list) probe(srv, forcePing);
   }
 
   function statusDot() {
@@ -153,8 +154,14 @@
     );
   }
 
+  function boundPack(srv) {
+    // 可选增强包不绑定服务器，只有必装整合包才显示下载/更新。
+    return srv && srv.pack && srv.pack.policy === 'required' ? srv.pack : null;
+  }
+
   function packActionButton(srv) {
     if (!srv.pack || !window.DomainPackJoin) return null;
+    const cached = window.DomainPackJoin.cachedState(srv);
     const btn = h('button.btn.btn-ghost.btn-sm', {
       title: '下载/启动整合包（不自动进服）',
       onclick: async () => {
@@ -163,12 +170,15 @@
         else await window.DomainPackJoin.download(srv);
         btn.disabled = false;
       },
-    }, '下载');
+    }, cached ? (cached.upToDate ? '启动' : '下载') : '…');
+    btn.disabled = !cached;
+    if (cached) btn.dataset.upToDate = cached.upToDate ? '1' : '0';
     window.DomainPackJoin.state(srv).then((st) => {
       btn.dataset.upToDate = st.upToDate ? '1' : '0';
       btn.textContent = st.upToDate ? '启动' : '下载';
       btn.title = st.upToDate ? '启动游戏（不自动进服）' : '下载/更新整合包';
-    }).catch(() => {});
+      btn.disabled = false;
+    }).catch(() => { btn.disabled = false; });
     return btn;
   }
 
@@ -178,7 +188,8 @@
     const meta = metaLine(srv);
     const installed = window.Store.get('installed') || [];
     const boundOk = srv.instanceId && installed.some((v) => v.id === srv.instanceId);
-    const boundLocal = srv.domain && !srv.pack && window.ServerBindings ? window.ServerBindings.remembered(srv) : null;
+    const pack = srv.pack || null;
+    const boundLocal = srv.domain && !pack && window.ServerBindings ? window.ServerBindings.remembered(srv) : null;
     const avatarEl = h('div.srv-avatar', null, (srv.name || '?').slice(0, 1));
     const card = h('div.card.srv-card', { dataset: { srvKey: srv.host + ':' + srv.port } },
       h('div.srv-head', null,
@@ -187,13 +198,13 @@
           h('div.srv-name-row', null,
             h('span.srv-name.ellipsis', { title: srv.name }, srv.name),
             srv.builtin ? h('span.badge.badge-blue', null, '校服') : null,
-            srv.pack ? h('span.badge.badge-orange', null, srv.pack.policy === 'required' ? '必装' : '可选') : null,
-            srv.domain && !srv.pack ? h('span.badge', { title: '域管理员尚未给该服务器绑定整合包' }, '未绑定整合包') : null,
+            pack ? h('span.badge.badge-orange', null, pack.policy === 'required' ? '必装' : '可选') : null,
+            srv.domain && !pack ? h('span.badge', { title: '域管理员尚未给该服务器绑定整合包' }, '未绑定整合包') : null,
           ),
           h('div.faint', null,
             srv.domain
-              ? (srv.pack
-                ? '来自域 · 由管理员维护'
+              ? (pack
+                ? '来自域 · ' + (pack.policy === 'required' ? '必装整合包' : '可选增强包')
                 : '来自域 · 未绑定整合包' + (boundLocal ? ' · 本地实例「' + (boundLocal.displayName || boundLocal.id) + '」' : ' · 进服时选择本地实例'))
                 + ((srv.altHosts || []).length ? ' · 次 IP ' + srv.altHosts.length + ' 个' : '')
               : srv.instanceId ? (boundOk ? '绑定实例：' + srv.instanceId : '绑定实例未安装：' + srv.instanceId) : '未绑定整合包'),
@@ -238,11 +249,11 @@
     return row;
   }
 
-  async function probe(srv) {
+  async function probe(srv, force = false) {
     const key = srv.host + ':' + srv.port;
-    let r = lastPing[key];
+    let r = force ? null : lastPing[key];
     if (!r) {
-      try { r = await window.smcl.serversPing(srv.host, srv.port); } catch { r = { online: false }; }
+      try { r = await window.smcl.serversPing(srv.host, srv.port, force); } catch { r = { online: false }; }
       lastPing[key] = r;
     }
     const els = rootEl ? [...rootEl.querySelectorAll('[data-srv-key]')].filter((el) => el.dataset.srvKey === key) : [];
@@ -317,17 +328,30 @@
     });
   }
 
-  function joinFlow(srv) {
-    if (srv.pack && window.DomainPackJoin) {
+  async function joinFlow(srv) {
+    if (srv.domain && window.DomainContext && window.DomainContext.freshServer) {
+      try { srv = await window.DomainContext.freshServer(srv); } catch {}
+    }
+    const pack = boundPack(srv);
+    if (pack && window.DomainPackJoin) {
       window.DomainPackJoin.join(srv).catch(() => {});
       return;
+    }
+    if (srv.pack && window.DomainPackJoin && window.DomainPackJoin.installedFor) {
+      try {
+        const optionalInst = await window.DomainPackJoin.installedFor(srv);
+        if (optionalInst) {
+          window.DomainPackJoin.join(srv).catch(() => {});
+          return;
+        }
+      } catch {}
     }
     const installed = window.Store.get('installed') || [];
     let inst = installed.find((v) => v.id === srv.instanceId);
     if (!inst && window.ServerBindings) inst = window.ServerBindings.remembered(srv);
     if (!inst) {
       if (!installed.length) { window.Toast.warn('还没有安装实例，请先到「下载游戏」安装'); return; }
-      const serverVer = String(srv.version || '');
+      const serverVer = String(srv.mcVersion || srv.version || '');
       const ordered = installed.slice().sort((a, b) => {
         const am = serverVer && String(a.mcVersion || '') === serverVer ? 0 : 1;
         const bm = serverVer && String(b.mcVersion || '') === serverVer ? 0 : 1;
