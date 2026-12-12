@@ -472,7 +472,17 @@
       h('option', { value: 'beta', selected: s.updateChannel === 'beta' }, '测试版'),
     );
 
-    const gpuStatus = h('span.badge.' + (s.gpuFallback ? 'badge-orange' : 'badge-green'), null, s.gpuFallback ? '兼容模式已启用' : '正常');
+    const gpuBadgeStatus = h('span.badge.' + (s.gpuFallback ? 'badge-orange' : 'badge-green'), null, s.gpuFallback ? '兼容模式已启用' : '正常');
+    const gpuFix = s.gpuFallback
+      ? h('button.btn.btn-sm.pressable', {
+          onclick: async () => {
+            await set({ gpuFallback: false });
+            window.Toast.success('已恢复硬件加速，请重启启动器生效');
+            renderAll();
+          },
+        }, '恢复硬件加速')
+      : null;
+    const gpuStatus = h('div.row', { style: { gap: '8px' } }, gpuBadgeStatus, gpuFix);
     const updateBtn = h('button.btn.btn-sm.pressable', { onclick: checkUpdateFlow }, '检查启动器更新');
     const gpuBadge = h('span.badge.badge-grey', null, '检测中…');
     const refreshGpu = async () => {

@@ -188,7 +188,9 @@
 
     layer.hidden = false;
     const src = resolveWallpaperSrc(wp, theme);
-    const fitCls = `wallpaper-img fit-${['cover', 'contain', 'stretch'].includes(wp.fit) ? wp.fit : 'cover'}`;
+    const blurPx = Number(wp.blur) || 0;
+    // 0 模糊时不再挂 filter/will-change，避免两个全屏层长期占用合成资源导致光标发钝
+    const fitCls = `wallpaper-img fit-${['cover', 'contain', 'stretch'].includes(wp.fit) ? wp.fit : 'cover'}${blurPx > 0 ? ' wall-blurred' : ''}`;
     const opacity = String(wp.opacity ?? 0.6);
     const themeKey = themeKeyFor(src);
 

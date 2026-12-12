@@ -97,16 +97,19 @@ input, select {
 .wallpaper-img {
   position: absolute;
   inset: 0;
-  will-change: transform; /* 强制独立合成层：壁纸 blur/缩放只算一次，滚动不再重绘 */
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
   opacity: var(--wall-opacity, 0.6);
+}
+/* 只有真正开了模糊才提升为独立合成层；默认 0px 不再常驻 filter/will-change */
+.wallpaper-img.wall-blurred {
+  will-change: transform;
   filter: blur(var(--wall-blur, 0px));
   transform: scale(calc(1 + var(--wall-blur-scale, 0)));
 }
 /* 浅色主题降一点亮度与饱和，亮壁纸不刺眼 */
-body.theme-light .wallpaper-img {
+body.theme-light .wallpaper-img.wall-blurred {
   filter: blur(var(--wall-blur, 0px)) brightness(0.93) saturate(0.9);
 }
 /* 铺满/完整/拉伸 */
