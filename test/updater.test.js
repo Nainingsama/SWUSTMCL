@@ -46,6 +46,44 @@ const AdmZip = require('adm-zip');
     assert.equal(updater.compareVersion('1.2.3', '1.3.0'), -1);
   });
 
+  await test('测试版通道取 beta/stable 中较新版本', async () => {
+    const beta = (version) => ({ schema: 1, version, channel: 'beta' });
+    const stable = (version) => ({ schema: 1, version, channel: 'stable' });
+    const load = (b, s) => async (channel) => (channel === 'beta' ? b : s);
+
+    assert.equal((await updater.fetchPreferredManifest('beta', load(beta('1.2.27'), stable('1.2.28')))).version, '1.2.28');
+    assert.equal((await updater.fetchPreferredManifest('beta', load(beta('1.2.29'), stable('1.2.28')))).version, '1.2.29');
+    assert.equal((await updater.fetchPreferredManifest('beta', load(beta('1.2.28'), stable('1.2.28')))).channel, 'beta');
+
+    const betaMissing = async (channel) => {
+      if (channel === 'beta') throw new Error('404');
+      return stable('1.2.28');
+    };
+    assert.equal((await updater.fetchPreferredManifest('beta', betaMissing)).version, '1.2.28');
+
+    const stableMissing = async (channel) => {
+      if (channel === 'stable') throw new Error('404');
+      return beta('1.2.29');
+    };
+    assert.equal((await updater.fetchPreferredManifest('beta', stableMissing)).version, '1.2.29');
+
+    const calls = [];
+    await updater.fetchPreferredManifest('stable', async (channel) => {
+      calls.push(channel);
+      return stable('1.2.28');
+    });
+    assert.deepEqual(calls, ['stable']);
+
+    let error = null;
+    try {
+      await updater.fetchPreferredManifest('beta', async () => { throw new Error('离线'); });
+    } catch (e) {
+      error = e;
+    }
+    assert(error && /离线/.test(error.message));
+    assert.equal(updater.selectNewestManifest([beta('1.2.28'), stable('1.2.28')]).channel, 'beta');
+  });
+
   await test('更新地址只允许皮肤站 HTTPS 域名', () => {
     assert.equal(updater.isAllowedUpdateUrl('https://www.swustmc.com/launcher-updates/1.2.3/app.zip'), true);
     assert.equal(updater.isAllowedUpdateUrl('https://github.com/a/b.zip'), false);

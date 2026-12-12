@@ -182,13 +182,47 @@ async function fetchManifest(channel) {
   return manifest;
 }
 
+/** 从多份清单中取版本较新的一份；同版本优先测试版，保持测试通道语义。 */
+function selectNewestManifest(manifests) {
+  return (manifests || []).filter(Boolean).slice().sort((a, b) => {
+    const byVersion = compareVersion(b.version, a.version);
+    if (byVersion) return byVersion;
+    return (b.channel === 'beta' ? 1 : 0) - (a.channel === 'beta' ? 1 : 0);
+  })[0] || null;
+}
+
+/**
+ * 测试版通道同时包含正式版：并行拉取 beta/stable，取版本较高者。
+ * 任一通道暂未发布或获取失败时，仍可使用另一个通道。
+ */
+async function fetchPreferredManifest(channel, loader = fetchManifest) {
+  if (channel !== 'beta') return loader('stable');
+  const results = await Promise.allSettled([loader('beta'), loader('stable')]);
+  const names = ['测试版', '正式版'];
+  const manifests = [];
+  results.forEach((result, index) => {
+    if (result.status === 'fulfilled' && result.value) {
+      manifests.push(result.value);
+    } else if (result.status === 'rejected') {
+      const reason = result.reason && result.reason.message ? result.reason.message : result.reason;
+      log.warn(`${names[index]}更新清单获取失败：` + reason);
+    }
+  });
+  const manifest = selectNewestManifest(manifests);
+  if (!manifest) {
+    const failure = results.find((result) => result.status === 'rejected');
+    throw (failure && failure.reason) || new Error('无法获取启动器更新清单');
+  }
+  return manifest;
+}
+
 /**
  * 检查更新
  * @returns {{available:boolean, version:string, notes:string, asset:object|null, manual:object[], url:string}}
  */
 async function check(opts = {}) {
   const channel = opts.channel === 'beta' ? 'beta' : 'stable';
-  const manifest = await fetchManifest(channel);
+  const manifest = await fetchPreferredManifest(channel);
   const version = String(manifest.version || '').replace(/^v/, '');
   if (!version) throw new Error('皮肤站更新清单缺少版本号');
   const newer = compareVersion(version, currentVersion()) > 0;
@@ -516,4 +550,4 @@ async function showChangelogIfUpdated(mainWindow, checkResult) {
   }
 }
 
-module.exports = { check, prepare, apply, cachedPrepared, install, compareVersion, sha256File: net.sha256File, isZip, explain, isAllowedUpdateUrl, UPDATE_BASE };
+module.exports = { check, prepare, apply, cachedPrepared, install, compareVersion, selectNewestManifest, fetchPreferredManifest, sha256File: net.sha256File, isZip, explain, isAllowedUpdateUrl, UPDATE_BASE };

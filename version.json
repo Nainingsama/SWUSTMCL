@@ -1,24 +1,24 @@
 {
-  "version": "1.2.29",
-  "notes": "1.2.29：修复整合包改名后已安装仍显示「下载」；下载进度改为按文件总大小计算；安装任务卡新增「后台下载」按钮。",
+  "version": "1.2.30",
+  "notes": "1.2.30 更新\n修复：选择测试版通道时同时检查正式版清单，自动取两者中较新的版本；正式版先发布时测试版用户不会再错过更新。",
   "assets": [
     {
-      "name": "app-1.2.29.zip",
-      "size": 209318540,
-      "sha256": "9c2669183fcc5f301a915bd76ca33b34794375e6afae904c70a2c42632ed956d",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.29/app-1.2.29.zip"
+      "name": "app-1.2.30.zip",
+      "size": 209319362,
+      "sha256": "71b94c23859eb69cc098f96719c4d20642b005c75ce6ffab107996c847e371ca",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.30/app-1.2.30.zip"
     },
     {
-      "name": "STMCL-1.2.29-win-x64.zip",
-      "size": 124853407,
-      "sha256": "b672e5fc5429d8eaa8dc6cf66bcf638844b03f13773a38242a10b8924ce9f1a7",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.29/STMCL-1.2.29-win-x64.zip"
+      "name": "STMCL-1.2.30-win-x64.zip",
+      "size": 124854144,
+      "sha256": "1a4c5c0cb21ad2454f0cf83a51b9567220fbcc6baaec3782c4f93699c67e37d7",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.30/STMCL-1.2.30-win-x64.zip"
     },
     {
-      "name": "STMCL-1.2.29-Setup-x64.exe",
-      "size": 94502559,
-      "sha256": "6039bcacb31f3d7e02353a9bd658ae2574122efc2687708df71fb059add2ec03",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.29/STMCL-1.2.29-Setup-x64.exe"
+      "name": "STMCL-1.2.30-Setup-x64.exe",
+      "size": 94503195,
+      "sha256": "894f3c897f2f32b31912c9aaa9dbdbb7b9aba792a34c5398849c2b960e5de26c",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.30/STMCL-1.2.30-Setup-x64.exe"
     }
   ]
 }
