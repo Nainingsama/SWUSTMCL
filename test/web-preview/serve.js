@@ -217,8 +217,11 @@ const mock = {
   wallpaperPalette: async () => ({ sampled: false, hue: 214, sat: 0.68, dark: { base: '#1668dc', base2: '#4b8df0', soft: 'rgba(22,104,220,0.18)' }, light: { base: '#0f56bb', base2: '#3a7de0', soft: 'rgba(22,104,220,0.13)' } }),
   applyGpuAll: async () => ({ supported: true, mode: 'high', applied: [], failed: [] }),
   checkUpdate: async () => ({ available: false, version: '', current: '1.0.0', notes: '', asset: null }),
+  updateState: async () => ({ status: 'idle', version: '', percent: 0, message: '' }),
   installUpdate: async () => ({ ok: true }),
   onUpdateAvailable: () => () => {},
+  onUpdateState: () => () => {},
+  onUpdateReady: () => () => {},
   onUpdateProgress: () => () => {},
   onUpdateChangelog: () => () => {},
   onNewRelease: () => () => {},
@@ -261,6 +264,8 @@ mock.onAuthDone = onChan('auth:done');
 mock.onAuthFailed = onChan('auth:failed');
 mock.onNewRelease = onChan('manifest:latest');
 mock.onUpdateAvailable = onChan('update:available');
+mock.onUpdateState = onChan('update:state');
+mock.onUpdateReady = onChan('update:ready');
 mock.onUpdateProgress = onChan('update:progress');
 mock.onUpdateChangelog = onChan('update:changelog');
 mock.onLog = onChan('game:log');
