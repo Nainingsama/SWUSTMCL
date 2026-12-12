@@ -1,24 +1,24 @@
 {
-  "version": "1.2.26",
-  "notes": "1.2.26：合并 1.2.25；修复 CurseForge 整合包只解包 overrides 导致缺少大量模组；修复壁纸取色偏背景、预设壁纸不参与取色、深浅色切换壁纸/导入按钮消失与填充方式无效。",
+  "version": "1.2.28",
+  "notes": "1.2.28：修复小屏设置页右栏溢出；修复必装整合包 ExtendedAE 1.4.17 配置崩溃；安装进度改为右下角可收起任务卡；启动器加入取色/实例列表缓存并恢复硬件加速。",
   "assets": [
     {
-      "name": "app-1.2.26.zip",
-      "size": 209346631,
-      "sha256": "f2de73528688afe36853648252b85070b04bd1bb6487d4afa86119a2c3416e29",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.26/app-1.2.26.zip"
+      "name": "app-1.2.28.zip",
+      "size": 209317270,
+      "sha256": "c219f75b3b211731a3d98cadb603c4e70f58462308acf26f4c481868fda0cb0d",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.28/app-1.2.28.zip"
     },
     {
-      "name": "STMCL-1.2.26-win-x64.zip",
-      "size": 124881630,
-      "sha256": "f68ea736f167487c7b8787aeb92689d4f2ee64400cf932900fee2bdc860216fa",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.26/STMCL-1.2.26-win-x64.zip"
+      "name": "STMCL-1.2.28-win-x64.zip",
+      "size": 124852258,
+      "sha256": "388eb2200723bb172b794515800950520baf18b389e9f8d5831a929c4492a10e",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.28/STMCL-1.2.28-win-x64.zip"
     },
     {
-      "name": "STMCL-1.2.26-Setup-x64.exe",
-      "size": 94418255,
-      "sha256": "119ca0f0fb2a089f1b4f1b00783c77f1f6bc392537a522b9f2072ecf0c1ebd7b",
-      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.26/STMCL-1.2.26-Setup-x64.exe"
+      "name": "STMCL-1.2.28-Setup-x64.exe",
+      "size": 94421591,
+      "sha256": "5d7580f76f9607ae31f7c0d69e1e89bfce77d2afb482dd9e80a993d5bf6e0ab0",
+      "url": "https://github.com/Nainingsama/SWUSTMCL/releases/download/v1.2.28/STMCL-1.2.28-Setup-x64.exe"
     }
   ]
 }
